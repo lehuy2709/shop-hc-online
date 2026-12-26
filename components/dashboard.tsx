@@ -961,45 +961,99 @@ export default function Dashboard({
               </form>
 
               {stockProduct && (
-                <div className="panel" style={{ marginTop: 20 }}>
-                  <h3>Nhập thêm: {stockProduct.name} ({stockProduct.sku})</h3>
-                  <p className="muted">Tồn hiện tại: {stockProduct.on_hand} {stockProduct.unit}. Giao dịch sẽ được ghi vào lịch sử kho.</p>
-                  <form onSubmit={addStock}>
-                    <div className="row">
-                      <div className="field"><label>Ngày nhập</label><input name="date" type="date" defaultValue={getTodayVN()} required /></div>
-                      <div className="field"><label>Số lượng nhập</label><input name="quantity" type="number" min="1" step="1" required /></div>
+                <div
+                  role="presentation"
+                  onClick={() => !busy && setStockProduct(null)}
+                  style={{
+                    position: "fixed", inset: 0, zIndex: 1000,
+                    background: "rgba(15, 23, 42, 0.58)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    padding: 16,
+                  }}
+                >
+                  <div
+                    role="dialog" aria-modal="true" aria-labelledby="stock-modal-title"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      width: "min(100%, 680px)", maxHeight: "90vh", overflowY: "auto",
+                      background: "var(--panel, #fff)", borderRadius: 16,
+                      padding: 24, boxShadow: "0 24px 70px rgba(0,0,0,.28)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+                      <div>
+                        <h3 id="stock-modal-title" style={{ marginTop: 0, marginBottom: 8 }}>Nhập thêm hàng</h3>
+                        <strong>{stockProduct.name} ({stockProduct.sku})</strong>
+                        <p className="muted">Tồn hiện tại: {stockProduct.on_hand} {stockProduct.unit}. Phiếu nhập sẽ được lưu vào lịch sử kho.</p>
+                      </div>
+                      <button type="button" className="btn secondary" disabled={busy} onClick={() => setStockProduct(null)}>Đóng</button>
                     </div>
-                    <div className="row">
-                      <div className="field"><label>Giá nhập / đơn vị</label><input name="unit_cost" type="number" min="0" step="1" defaultValue={stockProduct.cost_price || 0} required /></div>
-                      <div className="field"><label>Mã phiếu / tham chiếu</label><input name="reference" placeholder="Ví dụ: PN001" /></div>
-                    </div>
-                    <div className="field"><label>Ghi chú</label><input name="note" /></div>
-                    <button className="btn" disabled={busy}>Lưu phiếu nhập</button>{" "}
-                    <button type="button" className="btn secondary" onClick={() => setStockProduct(null)}>Đóng</button>
-                  </form>
+                    <form onSubmit={addStock}>
+                      <div className="row">
+                        <div className="field"><label>Ngày nhập</label><input name="date" type="date" defaultValue={getTodayVN()} required /></div>
+                        <div className="field"><label>Số lượng nhập ({stockProduct.unit})</label><input name="quantity" type="number" min="1" step="1" required autoFocus /></div>
+                      </div>
+                      <div className="row">
+                        <div className="field"><label>Giá nhập / đơn vị</label><input name="unit_cost" type="number" min="0" step="1" defaultValue={stockProduct.cost_price || 0} required /></div>
+                        <div className="field"><label>Mã phiếu / tham chiếu</label><input name="reference" placeholder="Ví dụ: PN001 hoặc tên nhà cung cấp" /></div>
+                      </div>
+                      <div className="field"><label>Ghi chú</label><input name="note" placeholder="Thông tin thêm về lần nhập này" /></div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                        <button type="button" className="btn secondary" disabled={busy} onClick={() => setStockProduct(null)}>Hủy</button>
+                        <button className="btn" disabled={busy}>{busy ? "Đang lưu..." : "Lưu phiếu nhập"}</button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
               )}
 
               {editProduct && (
-                <div className="panel" style={{ marginTop: 20 }}>
-                  <h3>Sửa sản phẩm: {editProduct.name}</h3>
-                  <p className="muted">Chỉnh sửa thông tin không làm thay đổi số lượng tồn kho.</p>
-                  <form key={editProduct.id} onSubmit={updateProduct}>
-                    <div className="row">
-                      <div className="field"><label>Mã SKU</label><input name="sku" defaultValue={editProduct.sku} required /></div>
-                      <div className="field"><label>Tên sản phẩm</label><input name="name" defaultValue={editProduct.name} required /></div>
+                <div
+                  role="presentation"
+                  onClick={() => !busy && setEditProduct(null)}
+                  style={{
+                    position: "fixed", inset: 0, zIndex: 1000,
+                    background: "rgba(15, 23, 42, 0.58)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    padding: 16,
+                  }}
+                >
+                  <div
+                    role="dialog" aria-modal="true" aria-labelledby="edit-modal-title"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      width: "min(100%, 680px)", maxHeight: "90vh", overflowY: "auto",
+                      background: "var(--panel, #fff)", borderRadius: 16,
+                      padding: 24, boxShadow: "0 24px 70px rgba(0,0,0,.28)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+                      <div>
+                        <h3 id="edit-modal-title" style={{ marginTop: 0, marginBottom: 8 }}>Sửa sản phẩm</h3>
+                        <strong>{editProduct.name} ({editProduct.sku})</strong>
+                        <p className="muted">Chỉnh sửa thông tin không làm thay đổi số lượng tồn kho.</p>
+                      </div>
+                      <button type="button" className="btn secondary" disabled={busy} onClick={() => setEditProduct(null)}>Đóng</button>
                     </div>
-                    <div className="row">
-                      <div className="field"><label>Đơn vị</label><input name="unit" defaultValue={editProduct.unit} required /></div>
-                      <div className="field"><label>Giá nhập hiện tại</label><input name="cost_price" type="number" min="0" step="1" defaultValue={editProduct.cost_price} required /></div>
-                    </div>
-                    <div className="row">
-                      <div className="field"><label>Tồn kho tối thiểu</label><input name="min_stock" type="number" min="0" step="1" defaultValue={editProduct.min_stock} required /></div>
-                      <div className="field"><label>Ghi chú</label><input name="notes" defaultValue={editProduct.notes || ""} /></div>
-                    </div>
-                    <button className="btn" disabled={busy}>Lưu thay đổi</button>{" "}
-                    <button type="button" className="btn secondary" onClick={() => setEditProduct(null)}>Đóng</button>
-                  </form>
+                    <form key={editProduct.id} onSubmit={updateProduct}>
+                      <div className="row">
+                        <div className="field"><label>Mã SKU</label><input name="sku" defaultValue={editProduct.sku} required /></div>
+                        <div className="field"><label>Tên sản phẩm</label><input name="name" defaultValue={editProduct.name} required /></div>
+                      </div>
+                      <div className="row">
+                        <div className="field"><label>Đơn vị</label><input name="unit" defaultValue={editProduct.unit} required /></div>
+                        <div className="field"><label>Giá nhập hiện tại</label><input name="cost_price" type="number" min="0" step="1" defaultValue={editProduct.cost_price} required /></div>
+                      </div>
+                      <div className="row">
+                        <div className="field"><label>Tồn kho tối thiểu</label><input name="min_stock" type="number" min="0" step="1" defaultValue={editProduct.min_stock} required /></div>
+                        <div className="field"><label>Ghi chú</label><input name="notes" defaultValue={editProduct.notes || ""} /></div>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                        <button type="button" className="btn secondary" disabled={busy} onClick={() => setEditProduct(null)}>Hủy</button>
+                        <button className="btn" disabled={busy}>{busy ? "Đang lưu..." : "Lưu thay đổi"}</button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
               )}
 
@@ -1027,31 +1081,63 @@ export default function Dashboard({
               </table>
 
               {historyProduct && (
-                <div className="panel" style={{ marginTop: 20 }}>
-                  <h3>Lịch sử kho: {historyProduct.name} ({historyProduct.sku})</h3>
-                  <p className="muted">Tồn hiện tại: {historyProduct.on_hand} {historyProduct.unit}</p>
-                  <table className="table">
-                    <thead><tr><th>Ngày</th><th>Loại</th><th>Số lượng</th><th>Giá nhập</th><th>Tham chiếu</th><th>Ghi chú</th></tr></thead>
-                    <tbody>
-                      {stockHistory.map((m) => (
-                        <tr key={m.id}>
-                          <td>{m.occurred_at}</td>
-                          <td>
-                            {m.movement_type === "receipt" ? "Nhập kho" :
-                              m.movement_type === "sale" ? "Xuất bán" :
-                                m.movement_type === "customer_return" ? "Khách trả hàng" :
-                                  m.movement_type === "damaged" ? "Hàng hỏng" :
-                                    m.movement_type === "adjustment_in" ? "Điều chỉnh tăng" :
-                                      m.movement_type === "adjustment_out" ? "Điều chỉnh giảm" :
-                                        m.movement_type}
-                          </td>                          <td>{m.quantity} {historyProduct.unit}</td>
-                          <td>{money(m.unit_cost)}</td><td>{m.reference || "-"}</td><td>{m.note || "-"}</td>
-                        </tr>
-                      ))}
-                      {!stockHistory.length && <tr><td colSpan={6}>Chưa có lịch sử kho cho sản phẩm này.</td></tr>}
-                    </tbody>
-                  </table>
-                  <button type="button" className="btn secondary" onClick={() => { setHistoryProduct(null); setStockHistory([]); }}>Đóng lịch sử</button>
+                <div
+                  role="presentation"
+                  onClick={() => { setHistoryProduct(null); setStockHistory([]); }}
+                  style={{
+                    position: "fixed", inset: 0, zIndex: 1001,
+                    background: "rgba(15, 23, 42, 0.58)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    padding: 16,
+                  }}
+                >
+                  <div
+                    role="dialog" aria-modal="true" aria-labelledby="history-modal-title"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      width: "min(100%, 900px)", maxHeight: "90vh", overflowY: "auto",
+                      background: "var(--panel, #fff)", borderRadius: 16,
+                      padding: 24, boxShadow: "0 24px 70px rgba(0,0,0,.28)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+                      <div>
+                        <h3 id="history-modal-title" style={{ marginTop: 0, marginBottom: 8 }}>Lịch sử kho</h3>
+                        <strong>{historyProduct.name} ({historyProduct.sku})</strong>
+                        <p className="muted">Tồn hiện tại: {historyProduct.on_hand} {historyProduct.unit}</p>
+                      </div>
+                      <button type="button" className="btn secondary" onClick={() => { setHistoryProduct(null); setStockHistory([]); }}>Đóng</button>
+                    </div>
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="table">
+                        <thead><tr><th>Ngày</th><th>Loại</th><th>Số lượng</th><th>Giá nhập</th><th>Tham chiếu</th><th>Ghi chú</th></tr></thead>
+                        <tbody>
+                          {stockHistory.map((m) => (
+                            <tr key={m.id}>
+                              <td>{m.occurred_at}</td>
+                              <td>
+                                {m.movement_type === "receipt" ? "Nhập kho" :
+                                  m.movement_type === "sale" ? "Xuất bán" :
+                                    m.movement_type === "customer_return" ? "Khách trả hàng" :
+                                      m.movement_type === "damaged" ? "Hàng hỏng" :
+                                        m.movement_type === "adjustment_in" ? "Điều chỉnh tăng" :
+                                          m.movement_type === "adjustment_out" ? "Điều chỉnh giảm" :
+                                            m.movement_type}
+                              </td>
+                              <td>{m.quantity} {historyProduct.unit}</td>
+                              <td>{money(m.unit_cost)}</td>
+                              <td>{m.reference || "-"}</td>
+                              <td>{m.note || "-"}</td>
+                            </tr>
+                          ))}
+                          {!stockHistory.length && <tr><td colSpan={6}>Chưa có lịch sử kho cho sản phẩm này.</td></tr>}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+                      <button type="button" className="btn secondary" onClick={() => { setHistoryProduct(null); setStockHistory([]); }}>Đóng lịch sử</button>
+                    </div>
+                  </div>
                 </div>
               )}
             </Panel>
