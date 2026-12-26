@@ -199,18 +199,20 @@ export default function Dashboard({
   // THÊM GIAO DỊCH ADS
   async function addAds(e: FormEvent<HTMLFormElement>) {
     await submit(e, async (fd) => {
-      const { supabase, shopId } = await getShop();
+      const { supabase } = await getShop();
 
-      const { error } = await supabase
-        .from("ad_transactions")
-        .insert({
-          shop_id: shopId,
-          occurred_at: String(fd.get("date")),
-          kind: String(fd.get("kind")),
-          amount: Number(fd.get("amount")),
-          contributor: String(fd.get("contributor") || ""),
-          note: String(fd.get("note") || ""),
-        });
+      const amount = Number(fd.get("amount"));
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Số tiền chi Ads phải lớn hơn 0.");
+      }
+
+      const { error } = await supabase.rpc("record_ad_spend", {
+        p_occurred_at: String(fd.get("date")),
+        p_amount: amount,
+        p_contributor: String(fd.get("contributor") || ""),
+        p_note: String(fd.get("note") || ""),
+      });
 
       if (error) throw error;
     });
@@ -671,11 +673,8 @@ export default function Dashboard({
                   </div>
 
                   <div className="field">
-                    <label>Loại</label>
-                    <select name="kind">
-                      <option value="topup">Nạp ví</option>
-                      <option value="spend">Facebook tiêu thực tế</option>
-                    </select>
+                    <label>Hình thức chi</label>
+                    <input value="Chi quảng cáo từ quỹ Shop HC" readOnly />
                   </div>
                 </div>
 
