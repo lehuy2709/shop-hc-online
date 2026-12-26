@@ -1,7 +1,7 @@
 
 'use client';
-
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 type Cash = {
@@ -62,6 +62,7 @@ export default function Dashboard({
   members,
 }: DashboardProps) {
   const [tab, setTab] = useState<Tab>("overview");
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [success, setSuccess] = useState("");
@@ -156,7 +157,7 @@ export default function Dashboard({
     try {
       const fd = new FormData(form);
       await action(fd);
-      window.location.reload();
+      router.refresh();
     } catch (error: any) {
       setErr(error.message || "Có lỗi xảy ra.");
     } finally {
@@ -280,7 +281,7 @@ export default function Dashboard({
 
       if (error) throw error;
 
-      window.location.reload();
+      router.refresh();
     } catch (error: any) {
       setErr(error.message || "Không thể cập nhật đơn hàng.");
     } finally {
@@ -305,7 +306,7 @@ export default function Dashboard({
 
       if (error) throw error;
 
-      window.location.reload();
+      router.refresh();
     } catch (error: any) {
       setErr(error.message || "Không thể xóa sản phẩm.");
     } finally {
