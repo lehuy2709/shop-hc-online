@@ -79,6 +79,10 @@ export default function Dashboard({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [success, setSuccess] = useState("");
+  function notify(message: string) {
+    setSuccess(message);
+    setErr("");
+}
 
   const money = (n: number) =>
     new Intl.NumberFormat("vi-VN").format(Number(n) || 0) + "đ";
@@ -246,19 +250,83 @@ export default function Dashboard({
     await submit(e, async (fd) => {
       const { supabase, user, shopId } = await getShop();
 
-      const { error } = await supabase.from("products").insert({
-        shop_id: shopId,
-        sku: String(fd.get("sku")),
-        name: String(fd.get("name")),
-        unit: String(fd.get("unit")),
-        cost_price: Number(fd.get("cost_price")),
-        min_stock: Number(fd.get("min_stock")),
-        on_hand: Number(fd.get("on_hand")),
-        notes: String(fd.get("notes") || ""),
-        created_by: user.id,
-      });
+      const sku = String(fd.get("sku")).trim().toUpperCase();
+      const name = String(fd.get("name")).trim();
+      const unit = String(fd.get("unit")).trim();
+      const costPrice = Number(fd.get("cost_price"));
+      const quantity = Number(fd.get("on_hand"));
+      const minStock = Number(fd.get("min_stock"));
+      const notes = String(fd.get("notes") || "");
 
-      if (error) throw error;
+      if (!sku || !name || !unit) {
+        throw new Error("Vui lòng nhập đầy đủ thông tin sản phẩm.");
+      }
+
+      if (
+        !Number.isFinite(quantity) ||
+        quantity < 0 ||
+        !Number.isFinite(costPrice) ||
+        costPrice < 0
+      ) {
+        throw new Error("Số lượng và giá nhập không hợp lệ.");
+      }
+
+      if (!Number.isFinite(minStock) || minStock < 0) {
+        throw new Error("Mức tồn kho tối thiểu không hợp lệ.");
+      }
+
+      // Kiểm tra SKU đã tồn tại trong shop chưa
+      const { data: existing, error: findError } = await supabase
+        .from("products")
+        .select("id, on_hand")
+        .eq("shop_id", shopId)
+        .eq("sku", sku)
+        .maybeSingle();
+
+      if (findError) throw findError;
+
+      if (existing) {
+        // SKU đã có: cộng số lượng nhập thêm
+        const newStock = Number(existing.on_hand || 0) + quantity;
+
+        const { error } = await supabase
+          .from("products")
+          .update({
+            name,
+            unit,
+            cost_price: costPrice,
+            min_stock: minStock,
+            on_hand: newStock,
+            notes,
+          })
+          .eq("id", existing.id)
+          .eq("shop_id", shopId);
+
+        if (error) throw error;
+
+        notify(
+          `Đã nhập thêm ${quantity} ${unit}. Tồn kho mới: ${newStock} ${unit}.`
+        );
+      } else {
+        // SKU chưa có: tạo sản phẩm mới
+        const { error } = await supabase
+          .from("products")
+          .insert({
+            shop_id: shopId,
+            sku,
+            name,
+            unit,
+            cost_price: costPrice,
+            min_stock: minStock,
+            on_hand: quantity,
+            notes,
+            created_by: user.id,
+          });
+
+        if (error) throw error;
+
+        notify("Đã tạo sản phẩm mới thành công.");
+      }
     });
   }
 
@@ -884,13 +952,14 @@ export default function Dashboard({
 
                 <div className="row">
                   <div className="field">
-                    <label>Tồn kho ban đầu</label>
+                    <label>Số lượng nhập thêm</label>
                     <input
                       name="on_hand"
                       type="number"
                       min="0"
                       required
                       defaultValue="0"
+                      placeholder="Nhập số lượng hàng vừa nhập"
                     />
                   </div>
                   <div className="field">
@@ -938,9 +1007,14 @@ export default function Dashboard({
                       <td>{money(x.cost_price)}</td>
                       <td>{x.on_hand}</td>
                       <td>
-                        {Number(x.on_hand) <= Number(x.min_stock)
-                          ? "Sắp hết hàng"
-                          : "Còn hàng"}
+                        <strong>
+                          {Number(x.on_hand || 0)} {x.unit}
+                        </strong>
+                        <div className="muted">
+                          {Number(x.on_hand || 0) <= Number(x.min_stock || 0)
+                            ? "Sắp hết hàng"
+                            : "Còn hàng"}
+                        </div>
                       </td>
                       <td>
                         <button
