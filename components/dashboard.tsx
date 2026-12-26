@@ -8,10 +8,10 @@ type Cash = {
   id: string;
   occurred_at: string;
   description: string;
-  direction: string;
+  direction: "in" | "out" | "transfer";
   amount: number;
-  contributor: string | null;
-  created_by: string;
+  category?: string | null;
+  contributor?: string | null;
 };
 
 type DashboardProps = {
@@ -80,6 +80,30 @@ export default function Dashboard({
     .filter((x) => x.direction === "out")
     .reduce((s, x) => s + Number(x.amount || 0), 0);
 
+  // Chỉ tính tiền thực vào và thực ra khỏi quỹ.
+  // Chuyển nội bộ không làm thay đổi tổng số dư quỹ.
+  const walletBalance = income - expense;
+
+  const walletTopups = cash
+    .filter(
+      (x) =>
+        x.direction === "in" &&
+        x.category === "wallet_topup"
+    );
+
+  const totalWalletTopups = walletTopups.reduce(
+    (s, x) => s + Number(x.amount || 0),
+    0
+  );
+
+  const cuongTopup = walletTopups
+    .filter((x) => x.contributor === "admincuong")
+    .reduce((s, x) => s + Number(x.amount || 0), 0);
+
+  const huyTopup = walletTopups
+    .filter((x) => x.contributor === "lvhlehuy2709")
+    .reduce((s, x) => s + Number(x.amount || 0), 0);
+
   const lowStock = products.filter(
     (x) => Number(x.on_hand || 0) <= Number(x.min_stock || 0)
   );
@@ -136,15 +160,35 @@ export default function Dashboard({
     await submit(e, async (fd) => {
       const { supabase, user, shopId } = await getShop();
 
+      const direction = String(fd.get("direction"));
+      const contributor = String(fd.get("contributor") || "");
+      const amount = Number(fd.get("amount"));
+
+      if (!["in", "out", "transfer"].includes(direction)) {
+        throw new Error("Loại giao dịch không hợp lệ.");
+      }
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Số tiền phải lớn hơn 0.");
+      }
+
+      const category =
+        direction === "in"
+          ? "wallet_topup"
+          : direction === "out"
+            ? "operating_expense"
+            : "internal_transfer";
+
       const { error } = await supabase
         .from("cash_transactions")
         .insert({
           shop_id: shopId,
           occurred_at: String(fd.get("date")),
           description: String(fd.get("description")),
-          direction: String(fd.get("direction")),
-          amount: Number(fd.get("amount")),
-          contributor: String(fd.get("contributor")),
+          direction,
+          category,
+          contributor,
+          amount,
           created_by: user.id,
         });
 
@@ -426,12 +470,46 @@ export default function Dashboard({
           {/* DÒNG TIỀN */}
           {tab === "cash" && (
             <Panel>
-              <h2>Quản lý dòng tiền</h2>
+              <h2>Quản lý dòng tiền Shop HC</h2>
+
+              <div className="cards">
+                <div className="metric">
+                  <small>Tổng tiền nạp vào quỹ</small>
+                  <strong>{money(totalWalletTopups)}</strong>
+                </div>
+
+                <div className="metric">
+                  <small>Cường đã nạp</small>
+                  <strong>{money(cuongTopup)}</strong>
+                </div>
+
+                <div className="metric">
+                  <small>Huy đã nạp</small>
+                  <strong>{money(huyTopup)}</strong>
+                </div>
+
+                <div className="metric">
+                  <small>Tổng tiền vào</small>
+                  <strong>{money(income)}</strong>
+                </div>
+
+                <div className="metric">
+                  <small>Tổng tiền chi</small>
+                  <strong>{money(expense)}</strong>
+                </div>
+
+                <div className="metric">
+                  <small>Số dư quỹ chung</small>
+                  <strong>{money(walletBalance)}</strong>
+                </div>
+              </div>
+
+              <h3>Ghi nhận giao dịch quỹ</h3>
 
               <form onSubmit={addCash}>
                 <div className="row">
                   <div className="field">
-                    <label>Ngày</label>
+                    <label>Ngày giao dịch</label>
                     <input
                       type="date"
                       name="date"
@@ -442,38 +520,20 @@ export default function Dashboard({
 
                   <div className="field">
                     <label>Loại giao dịch</label>
-                    <select name="direction" required>
-                      <option value="in">Thu tiền</option>
-                      <option value="out">Chi tiền</option>
-                      <option value="transfer">Chuyển khoản</option>
+                    <select name="direction" required defaultValue="in">
+                      <option value="in">Nạp ví - Bổ sung quỹ</option>
+                      <option value="out">Chi tiền từ quỹ</option>
+                      <option value="transfer">Chuyển quỹ nội bộ</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="field">
-                  <label>Nội dung</label>
-                  <input
-                    name="description"
-                    required
-                    placeholder="Nhập nội dung giao dịch"
-                  />
-                </div>
-
-                <div className="field">
-                  <label>Người thực hiện</label>
-                  <select
-                    name="contributor"
-                    required
-                    defaultValue=""
-                  >
-                    <option value="" disabled>
-                      -- Chọn người thực hiện --
-                    </option>
-                    {members.map((m: any) => (
-                      <option key={m.user_id} value={m.display_name}>
-                        {m.display_name}
-                      </option>
-                    ))}
+                  <label>Người nạp / Người thực hiện</label>
+                  <select name="contributor" required defaultValue="">
+                    <option value="" disabled>Chọn người thực hiện</option>
+                    <option value="admincuong">admincuong</option>
+                    <option value="lvhlehuy2709">lvhlehuy2709</option>
                   </select>
                 </div>
 
@@ -483,8 +543,18 @@ export default function Dashboard({
                     name="amount"
                     type="number"
                     min="1"
+                    step="1"
                     required
-                    placeholder="Nhập số tiền"
+                    placeholder="Ví dụ: 5000000"
+                  />
+                </div>
+
+                <div className="field">
+                  <label>Nội dung giao dịch</label>
+                  <input
+                    name="description"
+                    required
+                    placeholder="Ví dụ: Cường nạp tiền nhập lô hàng tháng 12"
                   />
                 </div>
 
@@ -493,15 +563,44 @@ export default function Dashboard({
                 </button>
               </form>
 
-              <h3>Danh sách giao dịch</h3>
+              <h3>Lịch sử nạp quỹ</h3>
+
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Ngày</th>
+                    <th>Người nạp</th>
+                    <th>Nội dung</th>
+                    <th>Số tiền</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {walletTopups.map((x) => (
+                    <tr key={x.id}>
+                      <td>{x.occurred_at}</td>
+                      <td>{x.contributor || "-"}</td>
+                      <td>{x.description}</td>
+                      <td>{money(x.amount)}</td>
+                    </tr>
+                  ))}
+
+                  {!walletTopups.length && (
+                    <tr>
+                      <td colSpan={4}>Chưa có khoản nạp quỹ nào.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+
+              <h3>Sổ giao dịch quỹ</h3>
 
               <table className="table">
                 <thead>
                   <tr>
                     <th>Ngày</th>
                     <th>Nội dung</th>
-                    <th>Loại</th>
                     <th>Người thực hiện</th>
+                    <th>Loại</th>
                     <th>Số tiền</th>
                   </tr>
                 </thead>
@@ -510,19 +609,30 @@ export default function Dashboard({
                     <tr key={x.id}>
                       <td>{x.occurred_at}</td>
                       <td>{x.description}</td>
-                      <td><DirectionLabel value={x.direction} /></td>
-                      <td>{x.contributor || "Chưa xác định"}</td>
+                      <td>{x.contributor || "-"}</td>
+                      <td>
+                        {x.direction === "in"
+                          ? "Nạp tiền vào quỹ"
+                          : x.direction === "out"
+                            ? "Chi tiền từ quỹ"
+                            : "Chuyển nội bộ"}
+                      </td>
                       <td>{money(x.amount)}</td>
                     </tr>
                   ))}
 
                   {!cash.length && (
                     <tr>
-                      <td colSpan={5}>Chưa có giao dịch</td>
+                      <td colSpan={5}>Chưa có giao dịch.</td>
                     </tr>
                   )}
                 </tbody>
               </table>
+
+              <p className="muted">
+                Nạp quỹ là khoản tiền cá nhân bổ sung vào quỹ chung, không phải
+                doanh thu bán hàng. Chuyển nội bộ không làm thay đổi số dư quỹ.
+              </p>
             </Panel>
           )}
 
