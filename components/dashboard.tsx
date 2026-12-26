@@ -99,10 +99,6 @@ export default function Dashboard({
     .filter((x) => x.kind === "spend")
     .reduce((s, x) => s + Number(x.amount || 0), 0);
 
-  const topup = ads
-    .filter((x) => x.kind === "topup")
-    .reduce((s, x) => s + Number(x.amount || 0), 0);
-
   const income = cash
     .filter((x) => x.direction === "in")
     .reduce((s, x) => s + Number(x.amount || 0), 0);
@@ -519,8 +515,8 @@ export default function Dashboard({
                   <strong>{money(revenue)}</strong>
                 </div>
                 <div className="metric">
-                  <small>Đã nạp ví Ads</small>
-                  <strong>{money(topup)}</strong>
+                  <small>Số dư quỹ chung</small>
+                  <strong>{money(walletBalance)}</strong>
                 </div>
                 <div className="metric">
                   <small>Chi phí Ads</small>
@@ -773,20 +769,22 @@ export default function Dashboard({
 
               <div className="cards">
                 <div className="metric">
-                  <small>Tổng tiền nạp</small>
-                  <strong>{money(topup)}</strong>
-                </div>
-                <div className="metric">
-                  <small>Facebook đã tiêu</small>
+                  <small>Tổng chi phí quảng cáo</small>
                   <strong>{money(spend)}</strong>
                 </div>
                 <div className="metric">
-                  <small>Chênh lệch nạp - tiêu</small>
-                  <strong>{money(topup - spend)}</strong>
+                  <small>Số dư quỹ ngân hàng chung</small>
+                  <strong>{money(walletBalance)}</strong>
                 </div>
               </div>
 
-              <h3>Thêm giao dịch quảng cáo</h3>
+              <p className="muted">
+                Quảng cáo sử dụng trực tiếp quỹ chung của Shop HC. Khi lưu một khoản chi,
+                hệ thống ghi vào sổ quảng cáo và trừ khỏi quỹ chung đúng một lần.
+                Không có ví Ads hoặc thao tác nạp ví riêng.
+              </p>
+
+              <h3>Ghi nhận chi phí quảng cáo</h3>
 
               <form onSubmit={addAds}>
                 <div className="row">
@@ -801,8 +799,8 @@ export default function Dashboard({
                   </div>
 
                   <div className="field">
-                    <label>Hình thức chi</label>
-                    <input value="Chi quảng cáo từ quỹ Shop HC" readOnly />
+                    <label>Nguồn tiền</label>
+                    <input value="Quỹ ngân hàng chung Shop HC" readOnly />
                   </div>
                 </div>
 
@@ -826,30 +824,28 @@ export default function Dashboard({
                 </button>
               </form>
 
-              <h3>Giao dịch Ads</h3>
+              <h3>Lịch sử chi phí quảng cáo</h3>
 
               <table className="table">
                 <thead>
                   <tr>
                     <th>Ngày</th>
-                    <th>Loại</th>
-                    <th>Số tiền</th>
+                    <th>Số tiền chi</th>
                     <th>Người phụ trách</th>
                     <th>Ghi chú</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {ads.map((x) => (
+                  {ads.filter((x) => x.kind === "spend").map((x) => (
                     <tr key={x.id}>
                       <td>{x.occurred_at}</td>
-                      <td>{x.kind === "topup" ? "Nạp ví" : "Chi Ads"}</td>
                       <td>{money(x.amount)}</td>
                       <td>{x.contributor || "-"}</td>
                       <td>{x.note || "-"}</td>
                     </tr>
                   ))}
-                  {!ads.length && (
-                    <tr><td colSpan={5}>Chưa có giao dịch Ads</td></tr>
+                  {!ads.some((x) => x.kind === "spend") && (
+                    <tr><td colSpan={4}>Chưa có khoản chi quảng cáo.</td></tr>
                   )}
                 </tbody>
               </table>
