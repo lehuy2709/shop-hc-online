@@ -42,6 +42,15 @@ const menu: { id: Tab; label: string; icon: string }[] = [
   { id: "audit", label: "Nhật ký", icon: "◷" },
 ];
 
+function getTodayVN() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 export default function Dashboard({
   email,
   displayName,
@@ -516,7 +525,7 @@ export default function Dashboard({
                       type="date"
                       name="date"
                       required
-                      defaultValue={new Date().toISOString().slice(0, 10)}
+                      defaultValue={getTodayVN()}
                     />
                   </div>
 
@@ -668,7 +677,7 @@ export default function Dashboard({
                       name="date"
                       type="date"
                       required
-                      defaultValue={new Date().toISOString().slice(0, 10)}
+                      defaultValue={getTodayVN()}
                     />
                   </div>
 
@@ -947,7 +956,10 @@ export default function Dashboard({
                   {audit.map((x) => (
                     <tr key={x.id}>
                       <td>
-                        {new Date(x.occurred_at).toLocaleString("vi-VN")}
+                        {new Date(x.occurred_at).toLocaleString("vi-VN", {
+                          timeZone: "Asia/Ho_Chi_Minh",
+                          hour12: false,
+                        })}
                       </td>
                       <td>
                         {members.find((m) => m.user_id === x.actor_id)
