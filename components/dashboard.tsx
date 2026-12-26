@@ -1,6 +1,6 @@
 
 'use client';
-import { useState, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
@@ -63,6 +63,19 @@ export default function Dashboard({
 }: DashboardProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+
+  function refreshData() {
+    startTransition(() => {
+      router.refresh();
+    });
+  }
+
+  function changeTab(nextTab: Tab) {
+    startTransition(() => {
+      setTab(nextTab);
+    });
+  }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [success, setSuccess] = useState("");
@@ -157,7 +170,7 @@ export default function Dashboard({
     try {
       const fd = new FormData(form);
       await action(fd);
-      router.refresh();
+      refreshData();
     } catch (error: any) {
       setErr(error.message || "Có lỗi xảy ra.");
     } finally {
@@ -281,7 +294,7 @@ export default function Dashboard({
 
       if (error) throw error;
 
-      router.refresh();
+      refreshData();
     } catch (error: any) {
       setErr(error.message || "Không thể cập nhật đơn hàng.");
     } finally {
@@ -306,7 +319,7 @@ export default function Dashboard({
 
       if (error) throw error;
 
-      router.refresh();
+      refreshData();
     } catch (error: any) {
       setErr(error.message || "Không thể xóa sản phẩm.");
     } finally {
@@ -328,6 +341,17 @@ export default function Dashboard({
 
   return (
     <main className="shell">
+      {(busy || isPending) && (
+        <div className="loading-overlay">
+          <div className="loading-box">
+            <div className="loading-spinner" />
+            <strong>
+              {busy ? "Đang xử lý dữ liệu..." : "Đang tải dữ liệu..."}
+            </strong>
+            <span>Shop HC Online</span>
+          </div>
+        </div>
+      )}
       <header className="top">
         <div>
           <div className="muted">
@@ -355,7 +379,7 @@ export default function Dashboard({
               key={item.id}
               type="button"
               onClick={() => {
-                setTab(item.id);
+                changeTab(item.id);
                 setErr("");
                 setSuccess("");
                 window.scrollTo({ top: 0, behavior: "smooth" });
