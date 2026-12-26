@@ -86,7 +86,7 @@ export default function Dashboard({
   function notify(message: string) {
     setSuccess(message);
     setErr("");
-}
+  }
 
   const money = (n: number) =>
     new Intl.NumberFormat("vi-VN").format(Number(n) || 0) + "đ";
@@ -282,7 +282,7 @@ export default function Dashboard({
       if (quantity > 0) {
         const { error: movementError } = await supabase.from("stock_movements").insert({
           shop_id: shopId, product_id: created.id, occurred_at: date,
-          movement_type: "in", quantity, unit_cost: costPrice,
+          movement_type: "receipt", quantity, unit_cost: costPrice,
           reference: "Tồn kho ban đầu", note: notes || "Khởi tạo sản phẩm", created_by: user.id,
         });
         if (movementError) {
@@ -1036,8 +1036,15 @@ export default function Dashboard({
                       {stockHistory.map((m) => (
                         <tr key={m.id}>
                           <td>{m.occurred_at}</td>
-                          <td>{m.movement_type === "in" ? "Nhập kho" : m.movement_type === "out" ? "Xuất kho" : m.movement_type}</td>
-                          <td>{m.quantity} {historyProduct.unit}</td>
+                          <td>
+                            {m.movement_type === "receipt" ? "Nhập kho" :
+                              m.movement_type === "sale" ? "Xuất bán" :
+                                m.movement_type === "customer_return" ? "Khách trả hàng" :
+                                  m.movement_type === "damaged" ? "Hàng hỏng" :
+                                    m.movement_type === "adjustment_in" ? "Điều chỉnh tăng" :
+                                      m.movement_type === "adjustment_out" ? "Điều chỉnh giảm" :
+                                        m.movement_type}
+                          </td>                          <td>{m.quantity} {historyProduct.unit}</td>
                           <td>{money(m.unit_cost)}</td><td>{m.reference || "-"}</td><td>{m.note || "-"}</td>
                         </tr>
                       ))}
