@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 type Cash = {
   id: string;
   occurred_at: string;
+  created_at?: string | null;
   description: string;
   direction: "in" | "out" | "transfer";
   amount: number;
@@ -49,6 +50,31 @@ function getTodayVN() {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+// Hiển thị ngày giờ theo múi giờ Việt Nam. Nếu chỉ có ngày (YYYY-MM-DD),
+// giữ nguyên ngày và không tự tạo giờ giả.
+function formatDateTime(value?: string | null) {
+  if (!value) return "—";
+
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (dateOnly) {
+    const [year, month, day] = value.split("-");
+    return `${day}/${month}/${year}`;
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
 }
 
 export default function Dashboard({
@@ -905,7 +931,7 @@ export default function Dashboard({
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Ngày</th>
+                      <th>Ngày giờ</th>
                       <th>Nội dung</th>
                       <th>Loại</th>
                       <th>Người thực hiện</th>
@@ -915,7 +941,7 @@ export default function Dashboard({
                   <tbody>
                     {cash.slice(0, 8).map((x) => (
                       <tr key={x.id}>
-                        <td>{x.occurred_at}</td>
+                        <td>{formatDateTime(x.created_at || x.occurred_at)}</td>
                         <td>{x.description}</td>
                         <td>
                           <DirectionLabel value={x.direction} />
@@ -1038,7 +1064,7 @@ export default function Dashboard({
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Ngày</th>
+                    <th>Ngày giờ</th>
                     <th>Người nạp</th>
                     <th>Nội dung</th>
                     <th>Số tiền</th>
@@ -1047,7 +1073,7 @@ export default function Dashboard({
                 <tbody>
                   {walletTopups.map((x) => (
                     <tr key={x.id}>
-                      <td>{x.occurred_at}</td>
+                      <td>{formatDateTime(x.created_at || x.occurred_at)}</td>
                       <td>{x.contributor || "-"}</td>
                       <td>{x.description}</td>
                       <td>{money(x.amount)}</td>
@@ -1067,7 +1093,7 @@ export default function Dashboard({
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Ngày</th>
+                    <th>Ngày giờ</th>
                     <th>Nội dung</th>
                     <th>Người thực hiện</th>
                     <th>Loại</th>
@@ -1077,7 +1103,7 @@ export default function Dashboard({
                 <tbody>
                   {cash.map((x) => (
                     <tr key={x.id}>
-                      <td>{x.occurred_at}</td>
+                      <td>{formatDateTime(x.created_at || x.occurred_at)}</td>
                       <td>{x.description}</td>
                       <td>{x.contributor || "-"}</td>
                       <td>
@@ -1173,7 +1199,7 @@ export default function Dashboard({
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Ngày</th>
+                    <th>Ngày giờ</th>
                     <th>Số tiền chi</th>
                     <th>Người phụ trách</th>
                     <th>Ghi chú</th>
@@ -1184,7 +1210,7 @@ export default function Dashboard({
                     .filter((x) => x.kind === "spend")
                     .map((x) => (
                       <tr key={x.id}>
-                        <td>{x.occurred_at}</td>
+                        <td>{formatDateTime(x.created_at || x.occurred_at)}</td>
                         <td>{money(x.amount)}</td>
                         <td>{x.contributor || "-"}</td>
                         <td>{x.note || "-"}</td>
@@ -1254,6 +1280,7 @@ export default function Dashboard({
                   <thead>
                     <tr>
                       <th>Mã đơn</th>
+                      <th>Ngày giờ tạo</th>
                       <th>Tổng tiền</th>
                       <th>Trạng thái</th>
                       <th>Cập nhật trạng thái</th>
@@ -1266,6 +1293,7 @@ export default function Dashboard({
                       return (
                         <tr key={x.id}>
                           <td>{x.order_code || x.id.slice(0, 8)}</td>
+                          <td>{formatDateTime(x.created_at)}</td>
                           <td>{money(x.total_amount)}</td>
                           <td>
                             <span
@@ -1311,7 +1339,7 @@ export default function Dashboard({
                     })}
                     {!orders.length && (
                       <tr>
-                        <td colSpan={4}>Chưa có đơn hàng</td>
+                        <td colSpan={5}>Chưa có đơn hàng</td>
                       </tr>
                     )}
                   </tbody>
@@ -2008,7 +2036,7 @@ export default function Dashboard({
                       <table className="table">
                         <thead>
                           <tr>
-                            <th>Ngày</th>
+                            <th>Ngày giờ</th>
                             <th>Loại</th>
                             <th>Số lượng</th>
                             <th>Giá nhập</th>
@@ -2019,7 +2047,7 @@ export default function Dashboard({
                         <tbody>
                           {stockHistory.map((m) => (
                             <tr key={m.id}>
-                              <td>{m.occurred_at}</td>
+                              <td>{formatDateTime(m.created_at || m.occurred_at)}</td>
                               <td>
                                 {m.movement_type === "receipt"
                                   ? "Nhập kho"
@@ -2097,12 +2125,7 @@ export default function Dashboard({
                 <tbody>
                   {audit.map((x) => (
                     <tr key={x.id}>
-                      <td>
-                        {new Date(x.occurred_at).toLocaleString("vi-VN", {
-                          timeZone: "Asia/Ho_Chi_Minh",
-                          hour12: false,
-                        })}
-                      </td>
+                      <td>{formatDateTime(x.occurred_at || x.created_at)}</td>
                       <td>
                         {members.find((m) => m.user_id === x.actor_id)
                           ?.display_name ||
