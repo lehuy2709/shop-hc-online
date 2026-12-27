@@ -640,28 +640,6 @@ export default function Dashboard({
     });
   }
 
-  // CẬP NHẬT TRẠNG THÁI ĐƠN
-  async function updateOrder(id: string, status: string) {
-    setBusy(true);
-    setErr("");
-
-    try {
-      const { supabase } = await getShop();
-
-      const { error } = await supabase
-        .from("orders")
-        .update({ status })
-        .eq("id", id);
-
-      if (error) throw error;
-
-      refreshData();
-    } catch (error: any) {
-      setErr(error.message || "Không thể cập nhật đơn hàng.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   // XÁC NHẬN ĐÃ NHẬN HÀNG HOÀN VÀ CỘNG LẠI KHO
   async function confirmCustomerReturn(order: any) {
@@ -1316,6 +1294,8 @@ export default function Dashboard({
 
                 <p className="muted">
                   Lấy đơn tháng 12/2026 của Fanpage SHOP MẸ & BÉ.
+                  Trạng thái đơn được quản lý trên Pancake; sau khi thay đổi,
+                  bấm Đồng bộ Pancake để cập nhật tại đây.
                 </p>
               </div>
 
@@ -1371,7 +1351,6 @@ export default function Dashboard({
                       <th>Ngày giờ tạo</th>
                       <th>Tổng tiền</th>
                       <th>Trạng thái</th>
-                      <th>Cập nhật trạng thái</th>
                       <th>Hàng hoàn</th>
                     </tr>
                   </thead>
@@ -1416,29 +1395,6 @@ export default function Dashboard({
                             </span>
                           </td>
                           <td>
-                            <select
-                              value={x.status}
-                              disabled={busy}
-                              onChange={(e) =>
-                                updateOrder(x.id, e.target.value)
-                              }
-                              style={{
-                                padding: "8px 10px",
-                                borderRadius: 8,
-                                border: "1px solid #d1d5db",
-                                background: "#fff",
-                                minWidth: 140,
-                                cursor: busy ? "not-allowed" : "pointer",
-                              }}
-                            >
-                              <option value="pending">Chờ xử lý</option>
-                              <option value="confirmed">Đã xác nhận</option>
-                              <option value="shipping">Đang giao</option>
-                              <option value="delivered">Đã giao</option>
-                              <option value="cancelled">Đã hủy</option>
-                            </select>
-                          </td>
-                          <td>
                             {Number(x.pancake_status) === 5 ? (
                               x.return_stock_confirmed_at ? (
                                 <span
@@ -1470,7 +1426,7 @@ export default function Dashboard({
                     })}
                     {!filteredOrders.length && (
                       <tr>
-                        <td colSpan={7}>
+                        <td colSpan={6}>
                           {orders.length
                             ? "Không tìm thấy đơn hàng phù hợp."
                             : "Chưa có đơn hàng"}
@@ -2093,7 +2049,7 @@ export default function Dashboard({
                   ))}
                   {!products.length && (
                     <tr>
-                      <td colSpan={7}>Chưa có sản phẩm</td>
+                      <td colSpan={6}>Chưa có sản phẩm</td>
                     </tr>
                   )}
                 </tbody>
