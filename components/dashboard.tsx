@@ -96,6 +96,7 @@ export default function Dashboard({
   const [err, setErr] = useState("");
   const [success, setSuccess] = useState("");
   const [stockProduct, setStockProduct] = useState<any | null>(null);
+  const [adjustProduct, setAdjustProduct] = useState<any | null>(null);
   const [editProduct, setEditProduct] = useState<any | null>(null);
   const [historyProduct, setHistoryProduct] = useState<any | null>(null);
   const [stockHistory, setStockHistory] = useState<any[]>([]);
@@ -402,14 +403,48 @@ export default function Dashboard({
         p_note: String(fd.get("note") || "") || null,
       });
 
-      if (error) {
-        throw new Error(error.message);
-      }
+      if (error) throw new Error(error.message);
 
       setStockProduct(null);
       notify(
         `Đã nhập thêm ${quantity} ${stockProduct.unit} cho ${stockProduct.name}.`
       );
+    });
+  }
+
+  // ĐIỀU CHỈNH TĂNG / GIẢM TỒN KHO CÓ LƯU LỊCH SỬ
+  async function adjustStock(e: FormEvent<HTMLFormElement>) {
+    await submit(e, async (fd) => {
+      if (!adjustProduct) throw new Error("Chưa chọn sản phẩm cần điều chỉnh.");
+
+      const { supabase } = await getShop();
+      const direction = String(fd.get("direction") || "");
+      const quantity = Number(fd.get("quantity"));
+      const reason = String(fd.get("note") || "").trim();
+
+      if (!["in", "out"].includes(direction)) {
+        throw new Error("Loại điều chỉnh không hợp lệ.");
+      }
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new Error("Số lượng điều chỉnh phải là số nguyên lớn hơn 0.");
+      }
+      if (!reason) throw new Error("Vui lòng ghi lý do điều chỉnh.");
+
+      const { error } = await supabase.rpc("adjust_stock", {
+        p_product_id: adjustProduct.id,
+        p_occurred_at: String(fd.get("date") || getTodayVN()),
+        p_direction: direction,
+        p_quantity: quantity,
+        p_reference: String(fd.get("reference") || "") || null,
+        p_note: reason,
+      });
+
+      if (error) throw new Error(error.message);
+
+      const productName = adjustProduct.name;
+      const unit = adjustProduct.unit;
+      setAdjustProduct(null);
+      notify(`Đã điều chỉnh ${direction === "in" ? "tăng" : "giảm"} ${quantity} ${unit} cho ${productName}.`);
     });
   }
 
@@ -1584,6 +1619,68 @@ export default function Dashboard({
                 </div>
               )}
 
+              {adjustProduct && (
+                <div
+                  role="presentation"
+                  onClick={() => !busy && setAdjustProduct(null)}
+                  style={{
+                    position: "fixed", inset: 0, zIndex: 1000,
+                    background: "rgba(15, 23, 42, 0.58)", display: "flex",
+                    alignItems: "center", justifyContent: "center", padding: 16,
+                  }}
+                >
+                  <div
+                    role="dialog" aria-modal="true" aria-labelledby="adjust-modal-title"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      width: "min(100%, 620px)", maxHeight: "90vh", overflowY: "auto",
+                      background: "var(--panel, #fff)", borderRadius: 16, padding: 24,
+                      boxShadow: "0 24px 70px rgba(0,0,0,.28)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+                      <div>
+                        <h3 id="adjust-modal-title" style={{ marginTop: 0, marginBottom: 8 }}>Điều chỉnh tồn kho</h3>
+                        <strong>{adjustProduct.name} ({adjustProduct.sku})</strong>
+                        <p className="muted">Tồn hiện tại: {adjustProduct.on_hand} {adjustProduct.unit}. Hệ thống sẽ lưu lịch sử điều chỉnh.</p>
+                      </div>
+                      <button type="button" className="btn secondary" disabled={busy} onClick={() => setAdjustProduct(null)}>Đóng</button>
+                    </div>
+                    <form onSubmit={adjustStock}>
+                      <div className="row">
+                        <div className="field">
+                          <label>Loại điều chỉnh</label>
+                          <select name="direction" defaultValue="out" required>
+                            <option value="out">Giảm tồn kho</option>
+                            <option value="in">Tăng tồn kho</option>
+                          </select>
+                        </div>
+                        <div className="field">
+                          <label>Số lượng ({adjustProduct.unit})</label>
+                          <input name="quantity" type="number" min="1" step="1" required autoFocus />
+                        </div>
+                      </div>
+                      <div className="field">
+                        <label>Ngày điều chỉnh</label>
+                        <input name="date" type="date" defaultValue={getTodayVN()} required />
+                      </div>
+                      <div className="field">
+                        <label>Mã phiếu / tham chiếu (không bắt buộc)</label>
+                        <input name="reference" placeholder="Ví dụ: DC-001" />
+                      </div>
+                      <div className="field">
+                        <label>Lý do điều chỉnh (bắt buộc)</label>
+                        <input name="note" required placeholder="Ví dụ: Nhập nhầm phiếu PN-TEST-001" />
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                        <button type="button" className="btn secondary" disabled={busy} onClick={() => setAdjustProduct(null)}>Hủy</button>
+                        <button className="btn" disabled={busy}>{busy ? "Đang lưu..." : "Lưu điều chỉnh"}</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
               {editProduct && (
                 <div
                   role="presentation"
@@ -1787,6 +1884,18 @@ export default function Dashboard({
                             }}
                           >
                             Nhập thêm
+                          </button>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setAdjustProduct(x);
+                              setStockProduct(null);
+                              setEditProduct(null);
+                            }}
+                          >
+                            Điều chỉnh tồn
                           </button>
                           <button
                             type="button"
