@@ -631,6 +631,47 @@ export default function Dashboard({
     }
   }
 
+  // XÁC NHẬN ĐÃ NHẬN HÀNG HOÀN VÀ CỘNG LẠI KHO
+  async function confirmCustomerReturn(order: any) {
+    const orderLabel = order.order_code || order.id;
+    const confirmed = window.confirm(
+      `Xác nhận shop đã nhận thực tế hàng hoàn của đơn ${orderLabel}?\\n\\n` +
+      "Hệ thống sẽ cộng lại đúng số lượng đã xuất kho trước đó. " +
+      "Thao tác này không thể cộng trùng."
+    );
+
+    if (!confirmed) return;
+
+    setBusy(true);
+    setErr("");
+    setSuccess("");
+
+    try {
+      const { supabase } = await getShop();
+      const { data, error } = await supabase.rpc(
+        "confirm_pancake_customer_return",
+        { p_order_id: order.id }
+      );
+
+      if (error) throw new Error(error.message);
+
+      const returnedItems = Number(data?.returned_items || 0);
+      const returnedQuantity = Number(data?.returned_quantity || 0);
+
+      notify(
+        returnedItems > 0
+          ? `Đã nhập lại ${returnedQuantity} sản phẩm thuộc ${returnedItems} dòng hàng của đơn ${orderLabel}.`
+          : data?.message || `Đơn ${orderLabel} đã được xác nhận trước đó.`
+      );
+
+      refreshData();
+    } catch (error: any) {
+      setErr(error.message || "Không thể xác nhận hàng hoàn.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // CHỈ XÓA SẢN PHẨM CHƯA PHÁT SINH LỊCH SỬ KHO / ĐƠN HÀNG
   async function deleteProduct(id: string) {
     if (
@@ -1284,6 +1325,7 @@ export default function Dashboard({
                       <th>Tổng tiền</th>
                       <th>Trạng thái</th>
                       <th>Cập nhật trạng thái</th>
+                      <th>Hàng hoàn</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1334,12 +1376,39 @@ export default function Dashboard({
                               <option value="cancelled">Đã hủy</option>
                             </select>
                           </td>
+                          <td>
+                            {Number(x.pancake_status) === 5 ? (
+                              x.return_stock_confirmed_at ? (
+                                <span
+                                  style={{
+                                    color: "#166534",
+                                    fontWeight: 600,
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  ✓ Đã nhập lại kho
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  disabled={busy}
+                                  onClick={() => confirmCustomerReturn(x)}
+                                  style={{ whiteSpace: "nowrap" }}
+                                >
+                                  Xác nhận đã nhận hàng
+                                </button>
+                              )
+                            ) : (
+                              <span className="muted">—</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
                     {!orders.length && (
                       <tr>
-                        <td colSpan={5}>Chưa có đơn hàng</td>
+                        <td colSpan={6}>Chưa có đơn hàng</td>
                       </tr>
                     )}
                   </tbody>
