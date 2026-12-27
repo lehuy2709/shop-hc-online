@@ -449,6 +449,48 @@ export async function POST() {
                     ),
                 };
 
+                // Neu Pancake khong co ID hoac chua co anh xa bang ID,
+                // thu tim bang ten da duoc nguoi dung duyet thu cong.
+                // Khong tu dong tao lien ket cho ten moi.
+                if (!mappedProduct) {
+                    const approvedProductName = String(
+                        item.variation_info?.name ||
+                        item.product_name ||
+                        "Sản phẩm Pancake"
+                    ).trim();
+
+                    if (approvedProductName) {
+                        const { data: nameLink, error: nameLinkError } =
+                            await supabase
+                                .from("pancake_product_name_links")
+                                .select(
+                                    "product_id, products!inner(id, sku, cost_price)"
+                                )
+                                .eq("shop_id", member.shop_id)
+                                .eq("pancake_shop_id", PANCAKE_SHOP_ID)
+                                .eq("pancake_page_id", String(order.page_id))
+                                .eq("product_name", approvedProductName)
+                                .eq("is_active", true)
+                                .maybeSingle();
+
+                        if (nameLinkError) throw nameLinkError;
+
+                        if (nameLink?.products) {
+                            const product = Array.isArray(nameLink.products)
+                                ? nameLink.products[0]
+                                : nameLink.products;
+
+                            if (product) {
+                                mappedProduct = {
+                                    id: product.id,
+                                    sku: product.sku,
+                                    cost_price: Number(product.cost_price || 0),
+                                };
+                            }
+                        }
+                    }
+                }
+
                 // Co anh xa: gan dung SKU va gia von tu danh muc.
                 // Chua co anh xa: giu lien ket thu cong cu (neu co);
                 // dong moi chua ghep de product_id = null, khong xuat kho.
