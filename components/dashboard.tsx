@@ -90,16 +90,48 @@ export default function Dashboard({
 }: DashboardProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const [orderPage, setOrderPage] = useState(1);
+  const [orderSearch, setOrderSearch] = useState("");
   const ordersPerPage = 20;
+
+  // Gom các dòng sản phẩm theo đơn để hiển thị tên và số lượng ngay trong bảng.
+  const orderItemsByOrder = new Map<string, any[]>();
+  for (const item of orderItems) {
+    const key = String(item.order_id || "");
+    if (!key) continue;
+    const current = orderItemsByOrder.get(key) || [];
+    current.push(item);
+    orderItemsByOrder.set(key, current);
+  }
+
+  const normalizedOrderSearch = orderSearch.trim().toLocaleLowerCase("vi-VN");
+  const filteredOrders = orders
+    .filter((order) => {
+      if (!normalizedOrderSearch) return true;
+      const items = orderItemsByOrder.get(String(order.id)) || [];
+      const searchable = [
+        order.order_code,
+        ...items.flatMap((item) => [item.product_name, item.sku]),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase("vi-VN");
+      return searchable.includes(normalizedOrderSearch);
+    })
+    // Đơn mới nhất lên đầu; đơn thiếu ngày được đưa xuống cuối.
+    .sort((a, b) => {
+      const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
+      return dateB - dateA;
+    });
 
   const orderPageCount = Math.max(
     1,
-    Math.ceil(orders.length / ordersPerPage)
+    Math.ceil(filteredOrders.length / ordersPerPage)
   );
 
   const safeOrderPage = Math.min(orderPage, orderPageCount);
 
-  const paginatedOrders = orders.slice(
+  const paginatedOrders = filteredOrders.slice(
     (safeOrderPage - 1) * ordersPerPage,
     safeOrderPage * ordersPerPage
   );
@@ -1316,11 +1348,26 @@ export default function Dashboard({
 
               <h3>Danh sách đơn hàng</h3>
 
+              <div className="field" style={{ maxWidth: 520, marginBottom: 16 }}>
+                <label htmlFor="order-search">Tìm kiếm đơn hàng</label>
+                <input
+                  id="order-search"
+                  type="search"
+                  value={orderSearch}
+                  placeholder="Nhập mã đơn hoặc tên sản phẩm..."
+                  onChange={(e) => {
+                    setOrderSearch(e.target.value);
+                    setOrderPage(1);
+                  }}
+                />
+              </div>
+
               <div style={{ overflowX: "auto" }}>
                 <table className="table">
                   <thead>
                     <tr>
                       <th>Mã đơn</th>
+                      <th>Sản phẩm</th>
                       <th>Ngày giờ tạo</th>
                       <th>Tổng tiền</th>
                       <th>Trạng thái</th>
@@ -1331,10 +1378,25 @@ export default function Dashboard({
                   <tbody>
                     {paginatedOrders.map((x) => {
                       const status = getOrderStatusStyle(x.status);
+                      const items = orderItemsByOrder.get(String(x.id)) || [];
 
                       return (
                         <tr key={x.id}>
                           <td>{x.order_code || x.id.slice(0, 8)}</td>
+                          <td style={{ minWidth: 220 }}>
+                            {items.length ? (
+                              <div style={{ display: "grid", gap: 4 }}>
+                                {items.map((item) => (
+                                  <div key={item.id}>
+                                    <strong>{item.product_name || "Sản phẩm chưa rõ tên"}</strong>
+                                    <span className="muted"> × {Number(item.quantity || 0)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="muted">Chưa có thông tin sản phẩm</span>
+                            )}
+                          </td>
                           <td>{formatDateTime(x.created_at)}</td>
                           <td>{money(x.total_amount)}</td>
                           <td>
@@ -1406,16 +1468,20 @@ export default function Dashboard({
                         </tr>
                       );
                     })}
-                    {!orders.length && (
+                    {!filteredOrders.length && (
                       <tr>
-                        <td colSpan={6}>Chưa có đơn hàng</td>
+                        <td colSpan={7}>
+                          {orders.length
+                            ? "Không tìm thấy đơn hàng phù hợp."
+                            : "Chưa có đơn hàng"}
+                        </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
               </div>
 
-              {orders.length > 0 && (
+              {filteredOrders.length > 0 && (
                 <div
                   style={{
                     display: "flex",
@@ -1429,9 +1495,9 @@ export default function Dashboard({
                   <span className="muted">
                     Đang xem {(safeOrderPage - 1) * ordersPerPage + 1}
                     {" – "}
-                    {Math.min(safeOrderPage * ordersPerPage, orders.length)}
+                    {Math.min(safeOrderPage * ordersPerPage, filteredOrders.length)}
                     {" / "}
-                    {orders.length} đơn hàng
+                    {filteredOrders.length} đơn hàng
                   </span>
 
                   <div

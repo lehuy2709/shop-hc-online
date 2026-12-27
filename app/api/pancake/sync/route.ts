@@ -276,6 +276,8 @@ export async function POST() {
                 pancake_conversation_id:
                     order.conversation_id || null,
                 pancake_updated_at: order.updated_at || null,
+                // Lưu thời điểm tạo đơn gốc từ Pancake, không dùng thời điểm đồng bộ.
+                created_at: new Date(orderDate).toISOString(),
             };
 
             let orderId: string;
