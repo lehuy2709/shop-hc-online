@@ -1,4 +1,3 @@
-
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Dashboard from "@/components/dashboard";
@@ -57,7 +56,7 @@ export default async function Home() {
     .order("occurred_at", { ascending: false })
     .limit(8);
 
-  // 4. Lấy dữ liệu đơn hàng
+  // 4. Lấy dữ liệu đơn hàng, bao gồm ngày tạo và trạng thái nhập hàng hoàn
   const { data: orders, error: ordersError } = await supabase
     .from("orders")
     .select(`
@@ -65,14 +64,17 @@ export default async function Home() {
       status,
       total_amount,
       order_code,
+      created_at,
       cod_amount,
       pancake_system_id,
       pancake_status,
       pancake_status_name,
       pancake_page_id,
-      pancake_updated_at
+      pancake_updated_at,
+      return_stock_confirmed_at
     `)
-    .eq("shop_id", shopId);
+    .eq("shop_id", shopId)
+    .order("created_at", { ascending: false, nullsFirst: false });
 
   // 5. Lấy chi tiết sản phẩm trong đơn hàng
   const { data: orderItems, error: orderItemsError } = await supabase
