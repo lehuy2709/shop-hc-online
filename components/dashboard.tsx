@@ -63,6 +63,20 @@ export default function Dashboard({
   members,
 }: DashboardProps) {
   const [tab, setTab] = useState<Tab>("overview");
+  const [orderPage, setOrderPage] = useState(1);
+  const ordersPerPage = 20;
+
+  const orderPageCount = Math.max(
+    1,
+    Math.ceil(orders.length / ordersPerPage)
+  );
+
+  const safeOrderPage = Math.min(orderPage, orderPageCount);
+
+  const paginatedOrders = orders.slice(
+    (safeOrderPage - 1) * ordersPerPage,
+    safeOrderPage * ordersPerPage
+  );
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -1152,7 +1166,7 @@ export default function Dashboard({
                     </tr>
                   </thead>
                   <tbody>
-                    {orders.map((x) => {
+                    {paginatedOrders.map((x) => {
                       const status = getOrderStatusStyle(x.status);
 
                       return (
@@ -1209,6 +1223,64 @@ export default function Dashboard({
                   </tbody>
                 </table>
               </div>
+
+              {orders.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 12,
+                    marginTop: 16,
+                  }}
+                >
+                  <span className="muted">
+                    Đang xem {(safeOrderPage - 1) * ordersPerPage + 1}
+                    {" – "}
+                    {Math.min(safeOrderPage * ordersPerPage, orders.length)}
+                    {" / "}
+                    {orders.length} đơn hàng
+                  </span>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={safeOrderPage <= 1}
+                      onClick={() =>
+                        setOrderPage((page) => Math.max(1, page - 1))
+                      }
+                    >
+                      ← Trước
+                    </button>
+
+                    <strong>
+                      Trang {safeOrderPage} / {orderPageCount}
+                    </strong>
+
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={safeOrderPage >= orderPageCount}
+                      onClick={() =>
+                        setOrderPage((page) =>
+                          Math.min(orderPageCount, page + 1)
+                        )
+                      }
+                    >
+                      Sau →
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* orderItems đã được nhận từ app/page.tsx và sẵn sàng
                   cho phần xử lý chi tiết đơn hàng ở bước tiếp theo. */}
