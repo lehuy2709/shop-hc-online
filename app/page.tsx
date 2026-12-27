@@ -6,7 +6,7 @@ import Dashboard from "@/components/dashboard";
 export default async function Home() {
   const supabase = await createClient();
 
-  // Kiểm tra đăng nhập
+  // 1. Kiểm tra đăng nhập
   const {
     data: { user },
     error: authError,
@@ -16,7 +16,7 @@ export default async function Home() {
     redirect("/login");
   }
 
-  // Lấy thông tin thành viên và cửa hàng
+  // 2. Lấy thông tin thành viên và cửa hàng
   const { data: membership, error: membershipError } = await supabase
     .from("shop_members")
     .select("shop_id, display_name")
@@ -49,7 +49,7 @@ export default async function Home() {
 
   const shopId = membership.shop_id;
 
-  // Lấy dữ liệu dòng tiền
+  // 3. Lấy dữ liệu dòng tiền
   const { data: cash, error: cashError } = await supabase
     .from("cash_transactions")
     .select("*")
@@ -57,23 +57,53 @@ export default async function Home() {
     .order("occurred_at", { ascending: false })
     .limit(8);
 
-  // Lấy dữ liệu đơn hàng
+  // 4. Lấy dữ liệu đơn hàng
   const { data: orders, error: ordersError } = await supabase
     .from("orders")
-    .select("id,status,total_amount,order_code")
+    .select(`
+      id,
+      status,
+      total_amount,
+      order_code,
+      cod_amount,
+      pancake_system_id,
+      pancake_status,
+      pancake_status_name,
+      pancake_page_id,
+      pancake_updated_at
+    `)
     .eq("shop_id", shopId);
 
-  // Lấy dữ liệu quảng cáo
+  // 5. Lấy chi tiết sản phẩm trong đơn hàng
+  const { data: orderItems, error: orderItemsError } = await supabase
+    .from("order_items")
+    .select(`
+      id,
+      order_id,
+      product_id,
+      product_name,
+      quantity,
+      unit_price,
+      unit_cost,
+      returned_quantity,
+      cost_is_known,
+      pancake_item_id
+    `)
+    .eq("shop_id", shopId);
+
+  // 6. Lấy dữ liệu quảng cáo
   const { data: ads, error: adsError } = await supabase
-    .from("ad_transactions").select("*")
+    .from("ad_transactions")
+    .select("*")
     .eq("shop_id", shopId);
 
-  // Lấy dữ liệu kho hàng
+  // 7. Lấy dữ liệu kho hàng
   const { data: products, error: productsError } = await supabase
-    .from("products").select("*")
+    .from("products")
+    .select("*")
     .eq("shop_id", shopId);
 
-  // Lấy nhật ký hoạt động
+  // 8. Lấy nhật ký hoạt động
   const { data: audit, error: auditError } = await supabase
     .from("audit_logs")
     .select("id,table_name,record_id,action,actor_id,occurred_at")
@@ -81,16 +111,17 @@ export default async function Home() {
     .order("occurred_at", { ascending: false })
     .limit(30);
 
-  // Lấy danh sách thành viên
+  // 9. Lấy danh sách thành viên
   const { data: members, error: membersError } = await supabase
     .from("shop_members")
     .select("user_id,display_name")
     .eq("shop_id", shopId);
 
-  // Kiểm tra lỗi truy vấn dữ liệu
+  // 10. Kiểm tra lỗi truy vấn dữ liệu
   const errors = [
     cashError,
     ordersError,
+    orderItemsError,
     adsError,
     productsError,
     auditError,
@@ -113,7 +144,7 @@ export default async function Home() {
     );
   }
 
-  // Hiển thị Dashboard
+  // 11. Hiển thị Dashboard
   return (
     <Dashboard
       email={user.email || ""}
@@ -122,6 +153,7 @@ export default async function Home() {
       }
       cash={cash || []}
       orders={orders || []}
+      orderItems={orderItems || []}
       ads={ads || []}
       products={products || []}
       audit={audit || []}

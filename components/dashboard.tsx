@@ -1,4 +1,3 @@
-
 'use client';
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -19,6 +18,7 @@ type DashboardProps = {
   displayName: string;
   cash: Cash[];
   orders: any[];
+  orderItems: any[];
   ads: any[];
   products: any[];
   audit: any[];
@@ -56,6 +56,7 @@ export default function Dashboard({
   displayName,
   cash,
   orders,
+  orderItems,
   ads,
   products,
   audit,
@@ -76,6 +77,7 @@ export default function Dashboard({
       setTab(nextTab);
     });
   }
+
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [success, setSuccess] = useState("");
@@ -83,6 +85,7 @@ export default function Dashboard({
   const [editProduct, setEditProduct] = useState<any | null>(null);
   const [historyProduct, setHistoryProduct] = useState<any | null>(null);
   const [stockHistory, setStockHistory] = useState<any[]>([]);
+
   function notify(message: string) {
     setSuccess(message);
     setErr("");
@@ -92,7 +95,7 @@ export default function Dashboard({
     new Intl.NumberFormat("vi-VN").format(Number(n) || 0) + "đ";
 
   const revenue = orders
-    .filter((x) => x.status === "delivered")
+    .filter((x) => Number(x.pancake_status) === 3)
     .reduce((s, x) => s + Number(x.total_amount || 0), 0);
 
   const spend = ads
@@ -111,12 +114,9 @@ export default function Dashboard({
   // Chuyển nội bộ không làm thay đổi tổng số dư quỹ.
   const walletBalance = income - expense;
 
-  const walletTopups = cash
-    .filter(
-      (x) =>
-        x.direction === "in" &&
-        x.category === "wallet_topup"
-    );
+  const walletTopups = cash.filter(
+    (x) => x.direction === "in" && x.category === "wallet_topup"
+  );
 
   const totalWalletTopups = walletTopups.reduce(
     (s, x) => s + Number(x.amount || 0),
@@ -245,10 +245,11 @@ export default function Dashboard({
     });
   }
 
-  // TẠO SẢN PHẨM MỚI (không dùng chức năng này để nhập thêm SKU đã có)
+  // TẠO SẢN PHẨM MỚI
   async function addProduct(e: FormEvent<HTMLFormElement>) {
     await submit(e, async (fd) => {
       const { supabase, user, shopId } = await getShop();
+
       const sku = String(fd.get("sku") || "").trim().toUpperCase();
       const name = String(fd.get("name") || "").trim();
       const unit = String(fd.get("unit") || "").trim();
@@ -258,35 +259,91 @@ export default function Dashboard({
       const notes = String(fd.get("notes") || "").trim();
       const date = String(fd.get("date") || getTodayVN());
 
-      if (!sku || !name || !unit) throw new Error("Vui lòng nhập SKU, tên và đơn vị sản phẩm.");
-      if (!Number.isFinite(quantity) || quantity < 0 || !Number.isInteger(quantity)) throw new Error("Số lượng tồn đầu phải là số nguyên không âm.");
-      if (!Number.isFinite(costPrice) || costPrice < 0) throw new Error("Giá nhập không hợp lệ.");
-      if (!Number.isFinite(minStock) || minStock < 0 || !Number.isInteger(minStock)) throw new Error("Mức tồn kho tối thiểu không hợp lệ.");
+      if (!sku || !name || !unit) {
+        throw new Error("Vui lòng nhập SKU, tên và đơn vị sản phẩm.");
+      }
+
+      if (
+        !Number.isFinite(quantity) ||
+        quantity < 0 ||
+        !Number.isInteger(quantity)
+      ) {
+        throw new Error("Số lượng tồn đầu phải là số nguyên không âm.");
+      }
+
+      if (!Number.isFinite(costPrice) || costPrice < 0) {
+        throw new Error("Giá nhập không hợp lệ.");
+      }
+
+      if (
+        !Number.isFinite(minStock) ||
+        minStock < 0 ||
+        !Number.isInteger(minStock)
+      ) {
+        throw new Error("Mức tồn kho tối thiểu không hợp lệ.");
+      }
 
       const { data: existing, error: findError } = await supabase
-        .from("products").select("id").eq("shop_id", shopId).eq("sku", sku).maybeSingle();
-      if (findError) throw findError;
-      if (existing) throw new Error("SKU này đã tồn tại. Hãy dùng nút Nhập thêm ở danh sách sản phẩm.");
+        .from("products")
+        .select("id")
+        .eq("shop_id", shopId)
+        .eq("sku", sku)
+        .maybeSingle();
 
-      const { data: created, error } = await supabase.from("products").insert({
-        shop_id: shopId, sku, name, unit, cost_price: costPrice,
-        min_stock: minStock, on_hand: quantity, notes, created_by: user.id,
-      }).select("id").single();
+      if (findError) throw findError;
+
+      if (existing) {
+        throw new Error(
+          "SKU này đã tồn tại. Hãy dùng nút Nhập thêm ở danh sách sản phẩm."
+        );
+      }
+
+      const { data: created, error } = await supabase
+        .from("products")
+        .insert({
+          shop_id: shopId,
+          sku,
+          name,
+          unit,
+          cost_price: costPrice,
+          min_stock: minStock,
+          on_hand: quantity,
+          notes,
+          created_by: user.id,
+        })
+        .select("id")
+        .single();
+
       if (error) throw error;
 
-      // Ghi nhận tồn đầu như một phiếu nhập kho để có lịch sử.
       if (quantity > 0) {
-        const { error: movementError } = await supabase.from("stock_movements").insert({
-          shop_id: shopId, product_id: created.id, occurred_at: date,
-          movement_type: "receipt", quantity, unit_cost: costPrice,
-          reference: "Tồn kho ban đầu", note: notes || "Khởi tạo sản phẩm", created_by: user.id,
-        });
+        const { error: movementError } = await supabase
+          .from("stock_movements")
+          .insert({
+            shop_id: shopId,
+            product_id: created.id,
+            occurred_at: date,
+            movement_type: "receipt",
+            quantity,
+            unit_cost: costPrice,
+            reference: "Tồn kho ban đầu",
+            note: notes || "Khởi tạo sản phẩm",
+            created_by: user.id,
+          });
+
         if (movementError) {
-          // Tránh để sản phẩm tồn tại mà không có bản ghi nhập đầu tiên.
-          await supabase.from("products").delete().eq("id", created.id).eq("shop_id", shopId);
-          throw new Error(`Tạo sản phẩm được nhưng không ghi được lịch sử nhập kho: ${movementError.message}. Đã thử hoàn tác sản phẩm.`);
+          await supabase
+            .from("products")
+            .delete()
+            .eq("id", created.id)
+            .eq("shop_id", shopId);
+
+          throw new Error(
+            `Tạo sản phẩm được nhưng không ghi được lịch sử nhập kho: ${movementError.message}. Đã thử hoàn tác sản phẩm.`
+          );
         }
       }
+
       notify("Đã tạo sản phẩm mới và ghi nhận tồn kho ban đầu.");
     });
   }
@@ -294,12 +351,22 @@ export default function Dashboard({
   // NHẬP THÊM HÀNG VÀO SẢN PHẨM ĐÃ CÓ
   async function addStock(e: FormEvent<HTMLFormElement>) {
     await submit(e, async (fd) => {
-      if (!stockProduct) throw new Error("Chưa chọn sản phẩm cần nhập.");
+      if (!stockProduct) {
+        throw new Error("Chưa chọn sản phẩm cần nhập.");
+      }
+
       const { supabase } = await getShop();
       const quantity = Number(fd.get("quantity"));
       const unitCost = Number(fd.get("unit_cost"));
-      if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("Số lượng nhập phải là số nguyên lớn hơn 0.");
-      if (!Number.isFinite(unitCost) || unitCost < 0) throw new Error("Giá nhập không hợp lệ.");
+
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new Error("Số lượng nhập phải là số nguyên lớn hơn 0.");
+      }
+
+      if (!Number.isFinite(unitCost) || unitCost < 0) {
+        throw new Error("Giá nhập không hợp lệ.");
+      }
+
       const { error } = await supabase.rpc("receive_stock", {
         p_product_id: stockProduct.id,
         p_occurred_at: String(fd.get("date") || getTodayVN()),
@@ -308,54 +375,138 @@ export default function Dashboard({
         p_reference: String(fd.get("reference") || "") || null,
         p_note: String(fd.get("note") || "") || null,
       });
-      if (error) throw new Error(`Không thể nhập kho. Kiểm tra hàm receive_stock trong Supabase đã được tạo chưa. Chi tiết: ${error.message}`);
+
+      if (error) {
+        throw new Error(
+          `Không thể nhập kho. Kiểm tra hàm receive_stock trong Supabase đã được tạo chưa. Chi tiết: ${error.message}`
+        );
+      }
+
       setStockProduct(null);
-      notify(`Đã nhập thêm ${quantity} ${stockProduct.unit} cho ${stockProduct.name}.`);
+      notify(
+        `Đã nhập thêm ${quantity} ${stockProduct.unit} cho ${stockProduct.name}.`
+      );
     });
   }
 
   // SỬA THÔNG TIN SẢN PHẨM, KHÔNG THAY ĐỔI SỐ TỒN
   async function updateProduct(e: FormEvent<HTMLFormElement>) {
     await submit(e, async (fd) => {
-      if (!editProduct) throw new Error("Chưa chọn sản phẩm cần sửa.");
+      if (!editProduct) {
+        throw new Error("Chưa chọn sản phẩm cần sửa.");
+      }
+
       const { supabase, shopId } = await getShop();
       const sku = String(fd.get("sku") || "").trim().toUpperCase();
       const name = String(fd.get("name") || "").trim();
       const unit = String(fd.get("unit") || "").trim();
       const costPrice = Number(fd.get("cost_price"));
       const minStock = Number(fd.get("min_stock"));
-      if (!sku || !name || !unit) throw new Error("Vui lòng nhập đầy đủ SKU, tên và đơn vị.");
-      if (!Number.isFinite(costPrice) || costPrice < 0 || !Number.isFinite(minStock) || minStock < 0) throw new Error("Giá nhập hoặc tồn tối thiểu không hợp lệ.");
-      const { data: duplicate, error: duplicateError } = await supabase.from("products")
-        .select("id").eq("shop_id", shopId).eq("sku", sku).neq("id", editProduct.id).maybeSingle();
+
+      if (!sku || !name || !unit) {
+        throw new Error("Vui lòng nhập đầy đủ SKU, tên và đơn vị.");
+      }
+
+      if (
+        !Number.isFinite(costPrice) ||
+        costPrice < 0 ||
+        !Number.isFinite(minStock) ||
+        minStock < 0
+      ) {
+        throw new Error("Giá nhập hoặc tồn tối thiểu không hợp lệ.");
+      }
+
+      const { data: duplicate, error: duplicateError } = await supabase
+        .from("products")
+        .select("id")
+        .eq("shop_id", shopId)
+        .eq("sku", sku)
+        .neq("id", editProduct.id)
+        .maybeSingle();
+
       if (duplicateError) throw duplicateError;
-      if (duplicate) throw new Error("SKU này đã được sử dụng bởi sản phẩm khác.");
-      const { error } = await supabase.from("products").update({
-        sku, name, unit, cost_price: costPrice, min_stock: minStock,
-        notes: String(fd.get("notes") || "").trim(), updated_at: new Date().toISOString(),
-      }).eq("id", editProduct.id).eq("shop_id", shopId);
+
+      if (duplicate) {
+        throw new Error("SKU này đã được sử dụng bởi sản phẩm khác.");
+      }
+
+      const { error } = await supabase
+        .from("products")
+        .update({
+          sku,
+          name,
+          unit,
+          cost_price: costPrice,
+          min_stock: minStock,
+          notes: String(fd.get("notes") || "").trim(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", editProduct.id)
+        .eq("shop_id", shopId);
+
       if (error) throw error;
+
       setEditProduct(null);
       notify("Đã cập nhật thông tin sản phẩm. Số tồn kho được giữ nguyên.");
     });
   }
 
   async function showStockHistory(product: any) {
-    setBusy(true); setErr(""); setHistoryProduct(product);
+    setBusy(true);
+    setErr("");
+    setHistoryProduct(product);
+
     try {
       const { supabase, shopId } = await getShop();
-      const { data, error } = await supabase.from("stock_movements").select("*")
-        .eq("shop_id", shopId).eq("product_id", product.id)
-        .order("occurred_at", { ascending: false }).order("created_at", { ascending: false });
+
+      const { data, error } = await supabase
+        .from("stock_movements")
+        .select("*")
+        .eq("shop_id", shopId)
+        .eq("product_id", product.id)
+        .order("occurred_at", { ascending: false })
+        .order("created_at", { ascending: false });
+
       if (error) throw error;
+
       setStockHistory(data || []);
     } catch (error: any) {
       setErr(error.message || "Không tải được lịch sử kho.");
       setHistoryProduct(null);
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   }
 
-  // THÊM ĐƠN HÀNG
+  // ĐỒNG BỘ ĐƠN HÀNG PANCAKE
+  async function syncPancake() {
+    setBusy(true);
+    setErr("");
+    setSuccess("");
+
+    try {
+      const response = await fetch("/api/pancake/sync", {
+        method: "POST",
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Không thể đồng bộ Pancake.");
+      }
+
+      notify(
+        `Đồng bộ hoàn tất: ${result.inserted} đơn mới, ${result.updated} đơn cập nhật.`
+      );
+
+      refreshData();
+    } catch (error: any) {
+      setErr(error.message || "Có lỗi khi đồng bộ Pancake.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function addOrder(e: FormEvent<HTMLFormElement>) {
     await submit(e, async (fd) => {
       const { supabase, user, shopId } = await getShop();
@@ -397,24 +548,63 @@ export default function Dashboard({
 
   // CHỈ XÓA SẢN PHẨM CHƯA PHÁT SINH LỊCH SỬ KHO / ĐƠN HÀNG
   async function deleteProduct(id: string) {
-    if (!window.confirm("Bạn có chắc muốn xóa sản phẩm này? Sản phẩm đã có lịch sử kho hoặc đơn hàng sẽ không thể xóa.")) return;
-    setBusy(true); setErr(""); setSuccess("");
+    if (
+      !window.confirm(
+        "Bạn có chắc muốn xóa sản phẩm này? Sản phẩm đã có lịch sử kho hoặc đơn hàng sẽ không thể xóa."
+      )
+    ) {
+      return;
+    }
+
+    setBusy(true);
+    setErr("");
+    setSuccess("");
+
     try {
       const { supabase, shopId } = await getShop();
-      const { count: movementCount, error: movementError } = await supabase.from("stock_movements")
-        .select("id", { count: "exact", head: true }).eq("shop_id", shopId).eq("product_id", id);
+
+      const { count: movementCount, error: movementError } = await supabase
+        .from("stock_movements")
+        .select("id", { count: "exact", head: true })
+        .eq("shop_id", shopId)
+        .eq("product_id", id);
+
       if (movementError) throw movementError;
-      if ((movementCount || 0) > 0) throw new Error("Không thể xóa: sản phẩm đã có lịch sử nhập/xuất kho. Hãy giữ sản phẩm để bảo toàn lịch sử.");
-      const { count: itemCount, error: itemError } = await supabase.from("order_items")
-        .select("id", { count: "exact", head: true }).eq("product_id", id);
+
+      if ((movementCount || 0) > 0) {
+        throw new Error(
+          "Không thể xóa: sản phẩm đã có lịch sử nhập/xuất kho. Hãy giữ sản phẩm để bảo toàn lịch sử."
+        );
+      }
+
+      const { count: itemCount, error: itemError } = await supabase
+        .from("order_items")
+        .select("id", { count: "exact", head: true })
+        .eq("product_id", id);
+
       if (itemError) throw itemError;
-      if ((itemCount || 0) > 0) throw new Error("Không thể xóa: sản phẩm đã được sử dụng trong đơn hàng.");
-      const { error } = await supabase.from("products").delete().eq("id", id).eq("shop_id", shopId);
+
+      if ((itemCount || 0) > 0) {
+        throw new Error(
+          "Không thể xóa: sản phẩm đã được sử dụng trong đơn hàng."
+        );
+      }
+
+      const { error } = await supabase
+        .from("products")
+        .delete()
+        .eq("id", id)
+        .eq("shop_id", shopId);
+
       if (error) throw error;
+
       notify("Đã xóa sản phẩm.");
       refreshData();
-    } catch (error: any) { setErr(error.message || "Không thể xóa sản phẩm."); }
-    finally { setBusy(false); }
+    } catch (error: any) {
+      setErr(error.message || "Không thể xóa sản phẩm.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   const title = menu.find((x) => x.id === tab)?.label || "Tổng quan";
@@ -442,11 +632,10 @@ export default function Dashboard({
           </div>
         </div>
       )}
+
       <header className="top">
         <div>
-          <div className="muted">
-            SHOP FACEBOOK · QUẢN LÝ KINH DOANH
-          </div>
+          <div className="muted">SHOP FACEBOOK · QUẢN LÝ KINH DOANH</div>
           <div className="brand">SHOP HC ONLINE</div>
         </div>
 
@@ -579,13 +768,17 @@ export default function Dashboard({
                       <tr key={x.id}>
                         <td>{x.occurred_at}</td>
                         <td>{x.description}</td>
-                        <td><DirectionLabel value={x.direction} /></td>
+                        <td>
+                          <DirectionLabel value={x.direction} />
+                        </td>
                         <td>{x.contributor || "Chưa xác định"}</td>
                         <td>{money(x.amount)}</td>
                       </tr>
                     ))}
                     {!cash.length && (
-                      <tr><td colSpan={5}>Chưa có giao dịch</td></tr>
+                      <tr>
+                        <td colSpan={5}>Chưa có giao dịch</td>
+                      </tr>
                     )}
                   </tbody>
                 </table>
@@ -657,7 +850,9 @@ export default function Dashboard({
                 <div className="field">
                   <label>Người nạp / Người thực hiện</label>
                   <select name="contributor" required defaultValue="">
-                    <option value="" disabled>Chọn người thực hiện</option>
+                    <option value="" disabled>
+                      Chọn người thực hiện
+                    </option>
                     <option value="admincuong">admincuong</option>
                     <option value="lvhlehuy2709">lvhlehuy2709</option>
                   </select>
@@ -779,9 +974,9 @@ export default function Dashboard({
               </div>
 
               <p className="muted">
-                Quảng cáo sử dụng trực tiếp quỹ chung của Shop HC. Khi lưu một khoản chi,
-                hệ thống ghi vào sổ quảng cáo và trừ khỏi quỹ chung đúng một lần.
-                Không có ví Ads hoặc thao tác nạp ví riêng.
+                Quảng cáo sử dụng trực tiếp quỹ chung của Shop HC. Khi lưu một
+                khoản chi, hệ thống ghi vào sổ quảng cáo và trừ khỏi quỹ chung
+                đúng một lần. Không có ví Ads hoặc thao tác nạp ví riêng.
               </p>
 
               <h3>Ghi nhận chi phí quảng cáo</h3>
@@ -836,16 +1031,20 @@ export default function Dashboard({
                   </tr>
                 </thead>
                 <tbody>
-                  {ads.filter((x) => x.kind === "spend").map((x) => (
-                    <tr key={x.id}>
-                      <td>{x.occurred_at}</td>
-                      <td>{money(x.amount)}</td>
-                      <td>{x.contributor || "-"}</td>
-                      <td>{x.note || "-"}</td>
-                    </tr>
-                  ))}
+                  {ads
+                    .filter((x) => x.kind === "spend")
+                    .map((x) => (
+                      <tr key={x.id}>
+                        <td>{x.occurred_at}</td>
+                        <td>{money(x.amount)}</td>
+                        <td>{x.contributor || "-"}</td>
+                        <td>{x.note || "-"}</td>
+                      </tr>
+                    ))}
                   {!ads.some((x) => x.kind === "spend") && (
-                    <tr><td colSpan={4}>Chưa có khoản chi quảng cáo.</td></tr>
+                    <tr>
+                      <td colSpan={4}>Chưa có khoản chi quảng cáo.</td>
+                    </tr>
                   )}
                 </tbody>
               </table>
@@ -856,6 +1055,21 @@ export default function Dashboard({
           {tab === "orders" && (
             <Panel>
               <h2>Quản lý đơn hàng</h2>
+
+              <div style={{ marginBottom: 20 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={syncPancake}
+                >
+                  {busy ? "Đang đồng bộ..." : "Đồng bộ Pancake POS"}
+                </button>
+
+                <p className="muted">
+                  Lấy đơn tháng 12/2026 của Fanpage SHOP MẸ & BÉ.
+                </p>
+              </div>
 
               <h3>Thêm đơn hàng</h3>
 
@@ -919,10 +1133,16 @@ export default function Dashboard({
                     </tr>
                   ))}
                   {!orders.length && (
-                    <tr><td colSpan={4}>Chưa có đơn hàng</td></tr>
+                    <tr>
+                      <td colSpan={4}>Chưa có đơn hàng</td>
+                    </tr>
                   )}
                 </tbody>
               </table>
+
+              {/* orderItems đã được nhận từ app/page.tsx và sẵn sàng
+                  cho phần xử lý chi tiết đơn hàng ở bước tiếp theo. */}
+              <div hidden>{orderItems.length}</div>
             </Panel>
           )}
 
@@ -930,30 +1150,93 @@ export default function Dashboard({
           {tab === "inventory" && (
             <Panel>
               <h2>Quản lý kho hàng</h2>
+
               <div className="cards">
-                <div className="metric"><small>Tổng mã hàng</small><strong>{products.length}</strong></div>
-                <div className="metric"><small>Hàng cần nhập thêm</small><strong>{lowStock.length}</strong></div>
+                <div className="metric">
+                  <small>Tổng mã hàng</small>
+                  <strong>{products.length}</strong>
+                </div>
+                <div className="metric">
+                  <small>Hàng cần nhập thêm</small>
+                  <strong>{lowStock.length}</strong>
+                </div>
               </div>
 
               <h3>Thêm sản phẩm mới</h3>
+
               <form onSubmit={addProduct}>
                 <div className="row">
-                  <div className="field"><label>Mã SKU</label><input name="sku" required /></div>
-                  <div className="field"><label>Tên sản phẩm</label><input name="name" required /></div>
+                  <div className="field">
+                    <label>Mã SKU</label>
+                    <input name="sku" required />
+                  </div>
+                  <div className="field">
+                    <label>Tên sản phẩm</label>
+                    <input name="name" required />
+                  </div>
                 </div>
+
                 <div className="row">
-                  <div className="field"><label>Đơn vị</label><input name="unit" required placeholder="Cái, hộp..." /></div>
-                  <div className="field"><label>Giá nhập ban đầu</label><input name="cost_price" type="number" min="0" step="1" required /></div>
+                  <div className="field">
+                    <label>Đơn vị</label>
+                    <input name="unit" required placeholder="Cái, hộp..." />
+                  </div>
+                  <div className="field">
+                    <label>Giá nhập ban đầu</label>
+                    <input
+                      name="cost_price"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                    />
+                  </div>
                 </div>
+
                 <div className="row">
-                  <div className="field"><label>Tồn kho ban đầu</label><input name="on_hand" type="number" min="0" step="1" required defaultValue="0" /></div>
-                  <div className="field"><label>Mức tồn kho tối thiểu</label><input name="min_stock" type="number" min="0" step="1" required defaultValue="5" /></div>
+                  <div className="field">
+                    <label>Tồn kho ban đầu</label>
+                    <input
+                      name="on_hand"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      defaultValue="0"
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Mức tồn kho tối thiểu</label>
+                    <input
+                      name="min_stock"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      defaultValue="5"
+                    />
+                  </div>
                 </div>
+
                 <div className="row">
-                  <div className="field"><label>Ngày nhập ban đầu</label><input name="date" type="date" defaultValue={getTodayVN()} required /></div>
-                  <div className="field"><label>Ghi chú</label><input name="notes" /></div>
+                  <div className="field">
+                    <label>Ngày nhập ban đầu</label>
+                    <input
+                      name="date"
+                      type="date"
+                      defaultValue={getTodayVN()}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Ghi chú</label>
+                    <input name="notes" />
+                  </div>
                 </div>
-                <button className="btn" disabled={busy}>{busy ? "Đang lưu..." : "Tạo sản phẩm"}</button>
+
+                <button className="btn" disabled={busy}>
+                  {busy ? "Đang lưu..." : "Tạo sản phẩm"}
+                </button>
               </form>
 
               {stockProduct && (
@@ -961,42 +1244,139 @@ export default function Dashboard({
                   role="presentation"
                   onClick={() => !busy && setStockProduct(null)}
                   style={{
-                    position: "fixed", inset: 0, zIndex: 1000,
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 1000,
                     background: "rgba(15, 23, 42, 0.58)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                     padding: 16,
                   }}
                 >
                   <div
-                    role="dialog" aria-modal="true" aria-labelledby="stock-modal-title"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="stock-modal-title"
                     onClick={(e) => e.stopPropagation()}
                     style={{
-                      width: "min(100%, 680px)", maxHeight: "90vh", overflowY: "auto",
-                      background: "var(--panel, #fff)", borderRadius: 16,
-                      padding: 24, boxShadow: "0 24px 70px rgba(0,0,0,.28)",
+                      width: "min(100%, 680px)",
+                      maxHeight: "90vh",
+                      overflowY: "auto",
+                      background: "var(--panel, #fff)",
+                      borderRadius: 16,
+                      padding: 24,
+                      boxShadow: "0 24px 70px rgba(0,0,0,.28)",
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 16,
+                      }}
+                    >
                       <div>
-                        <h3 id="stock-modal-title" style={{ marginTop: 0, marginBottom: 8 }}>Nhập thêm hàng</h3>
-                        <strong>{stockProduct.name} ({stockProduct.sku})</strong>
-                        <p className="muted">Tồn hiện tại: {stockProduct.on_hand} {stockProduct.unit}. Phiếu nhập sẽ được lưu vào lịch sử kho.</p>
+                        <h3
+                          id="stock-modal-title"
+                          style={{ marginTop: 0, marginBottom: 8 }}
+                        >
+                          Nhập thêm hàng
+                        </h3>
+                        <strong>
+                          {stockProduct.name} ({stockProduct.sku})
+                        </strong>
+                        <p className="muted">
+                          Tồn hiện tại: {stockProduct.on_hand}{" "}
+                          {stockProduct.unit}. Phiếu nhập sẽ được lưu vào lịch
+                          sử kho.
+                        </p>
                       </div>
-                      <button type="button" className="btn secondary" disabled={busy} onClick={() => setStockProduct(null)}>Đóng</button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={busy}
+                        onClick={() => setStockProduct(null)}
+                      >
+                        Đóng
+                      </button>
                     </div>
+
                     <form onSubmit={addStock}>
                       <div className="row">
-                        <div className="field"><label>Ngày nhập</label><input name="date" type="date" defaultValue={getTodayVN()} required /></div>
-                        <div className="field"><label>Số lượng nhập ({stockProduct.unit})</label><input name="quantity" type="number" min="1" step="1" required autoFocus /></div>
+                        <div className="field">
+                          <label>Ngày nhập</label>
+                          <input
+                            name="date"
+                            type="date"
+                            defaultValue={getTodayVN()}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label>
+                            Số lượng nhập ({stockProduct.unit})
+                          </label>
+                          <input
+                            name="quantity"
+                            type="number"
+                            min="1"
+                            step="1"
+                            required
+                            autoFocus
+                          />
+                        </div>
                       </div>
+
                       <div className="row">
-                        <div className="field"><label>Giá nhập / đơn vị</label><input name="unit_cost" type="number" min="0" step="1" defaultValue={stockProduct.cost_price || 0} required /></div>
-                        <div className="field"><label>Mã phiếu / tham chiếu</label><input name="reference" placeholder="Ví dụ: PN001 hoặc tên nhà cung cấp" /></div>
+                        <div className="field">
+                          <label>Giá nhập / đơn vị</label>
+                          <input
+                            name="unit_cost"
+                            type="number"
+                            min="0"
+                            step="1"
+                            defaultValue={stockProduct.cost_price || 0}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Mã phiếu / tham chiếu</label>
+                          <input
+                            name="reference"
+                            placeholder="Ví dụ: PN001 hoặc tên nhà cung cấp"
+                          />
+                        </div>
                       </div>
-                      <div className="field"><label>Ghi chú</label><input name="note" placeholder="Thông tin thêm về lần nhập này" /></div>
-                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-                        <button type="button" className="btn secondary" disabled={busy} onClick={() => setStockProduct(null)}>Hủy</button>
-                        <button className="btn" disabled={busy}>{busy ? "Đang lưu..." : "Lưu phiếu nhập"}</button>
+
+                      <div className="field">
+                        <label>Ghi chú</label>
+                        <input
+                          name="note"
+                          placeholder="Thông tin thêm về lần nhập này"
+                        />
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "flex-end",
+                          gap: 8,
+                          marginTop: 16,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={busy}
+                          onClick={() => setStockProduct(null)}
+                        >
+                          Hủy
+                        </button>
+                        <button className="btn" disabled={busy}>
+                          {busy ? "Đang lưu..." : "Lưu phiếu nhập"}
+                        </button>
                       </div>
                     </form>
                   </div>
@@ -1008,45 +1388,146 @@ export default function Dashboard({
                   role="presentation"
                   onClick={() => !busy && setEditProduct(null)}
                   style={{
-                    position: "fixed", inset: 0, zIndex: 1000,
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 1000,
                     background: "rgba(15, 23, 42, 0.58)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                     padding: 16,
                   }}
                 >
                   <div
-                    role="dialog" aria-modal="true" aria-labelledby="edit-modal-title"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="edit-modal-title"
                     onClick={(e) => e.stopPropagation()}
                     style={{
-                      width: "min(100%, 680px)", maxHeight: "90vh", overflowY: "auto",
-                      background: "var(--panel, #fff)", borderRadius: 16,
-                      padding: 24, boxShadow: "0 24px 70px rgba(0,0,0,.28)",
+                      width: "min(100%, 680px)",
+                      maxHeight: "90vh",
+                      overflowY: "auto",
+                      background: "var(--panel, #fff)",
+                      borderRadius: 16,
+                      padding: 24,
+                      boxShadow: "0 24px 70px rgba(0,0,0,.28)",
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 16,
+                      }}
+                    >
                       <div>
-                        <h3 id="edit-modal-title" style={{ marginTop: 0, marginBottom: 8 }}>Sửa sản phẩm</h3>
-                        <strong>{editProduct.name} ({editProduct.sku})</strong>
-                        <p className="muted">Chỉnh sửa thông tin không làm thay đổi số lượng tồn kho.</p>
+                        <h3
+                          id="edit-modal-title"
+                          style={{ marginTop: 0, marginBottom: 8 }}
+                        >
+                          Sửa sản phẩm
+                        </h3>
+                        <strong>
+                          {editProduct.name} ({editProduct.sku})
+                        </strong>
+                        <p className="muted">
+                          Chỉnh sửa thông tin không làm thay đổi số lượng tồn
+                          kho.
+                        </p>
                       </div>
-                      <button type="button" className="btn secondary" disabled={busy} onClick={() => setEditProduct(null)}>Đóng</button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={busy}
+                        onClick={() => setEditProduct(null)}
+                      >
+                        Đóng
+                      </button>
                     </div>
+
                     <form key={editProduct.id} onSubmit={updateProduct}>
                       <div className="row">
-                        <div className="field"><label>Mã SKU</label><input name="sku" defaultValue={editProduct.sku} required /></div>
-                        <div className="field"><label>Tên sản phẩm</label><input name="name" defaultValue={editProduct.name} required /></div>
+                        <div className="field">
+                          <label>Mã SKU</label>
+                          <input
+                            name="sku"
+                            defaultValue={editProduct.sku}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Tên sản phẩm</label>
+                          <input
+                            name="name"
+                            defaultValue={editProduct.name}
+                            required
+                          />
+                        </div>
                       </div>
+
                       <div className="row">
-                        <div className="field"><label>Đơn vị</label><input name="unit" defaultValue={editProduct.unit} required /></div>
-                        <div className="field"><label>Giá nhập hiện tại</label><input name="cost_price" type="number" min="0" step="1" defaultValue={editProduct.cost_price} required /></div>
+                        <div className="field">
+                          <label>Đơn vị</label>
+                          <input
+                            name="unit"
+                            defaultValue={editProduct.unit}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Giá nhập hiện tại</label>
+                          <input
+                            name="cost_price"
+                            type="number"
+                            min="0"
+                            step="1"
+                            defaultValue={editProduct.cost_price}
+                            required
+                          />
+                        </div>
                       </div>
+
                       <div className="row">
-                        <div className="field"><label>Tồn kho tối thiểu</label><input name="min_stock" type="number" min="0" step="1" defaultValue={editProduct.min_stock} required /></div>
-                        <div className="field"><label>Ghi chú</label><input name="notes" defaultValue={editProduct.notes || ""} /></div>
+                        <div className="field">
+                          <label>Tồn kho tối thiểu</label>
+                          <input
+                            name="min_stock"
+                            type="number"
+                            min="0"
+                            step="1"
+                            defaultValue={editProduct.min_stock}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Ghi chú</label>
+                          <input
+                            name="notes"
+                            defaultValue={editProduct.notes || ""}
+                          />
+                        </div>
                       </div>
-                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-                        <button type="button" className="btn secondary" disabled={busy} onClick={() => setEditProduct(null)}>Hủy</button>
-                        <button className="btn" disabled={busy}>{busy ? "Đang lưu..." : "Lưu thay đổi"}</button>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "flex-end",
+                          gap: 8,
+                          marginTop: 16,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={busy}
+                          onClick={() => setEditProduct(null)}
+                        >
+                          Hủy
+                        </button>
+                        <button className="btn" disabled={busy}>
+                          {busy ? "Đang lưu..." : "Lưu thay đổi"}
+                        </button>
                       </div>
                     </form>
                   </div>
@@ -1054,84 +1535,233 @@ export default function Dashboard({
               )}
 
               <h3>Danh sách sản phẩm</h3>
+
               <table className="table">
-                <thead><tr><th>SKU</th><th>Tên hàng</th><th>Đơn vị</th><th>Giá nhập</th><th>Tồn kho</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Tên hàng</th>
+                    <th>Đơn vị</th>
+                    <th>Giá nhập</th>
+                    <th>Tồn kho</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {products.map((x) => (
                     <tr key={x.id}>
-                      <td>{x.sku}</td><td>{x.name}</td><td>{x.unit}</td><td>{money(x.cost_price)}</td>
-                      <td><strong>{Number(x.on_hand || 0)} {x.unit}</strong></td>
-                      <td><div className="muted">{Number(x.on_hand || 0) <= Number(x.min_stock || 0) ? "Sắp hết hàng" : "Còn hàng"}</div></td>
+                      <td>{x.sku}</td>
+                      <td>{x.name}</td>
+                      <td>{x.unit}</td>
+                      <td>{money(x.cost_price)}</td>
                       <td>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          <button type="button" className="btn" disabled={busy} onClick={() => { setStockProduct(x); setEditProduct(null); }}>Nhập thêm</button>
-                          <button type="button" className="btn secondary" disabled={busy} onClick={() => { setEditProduct(x); setStockProduct(null); }}>Sửa</button>
-                          <button type="button" className="btn secondary" disabled={busy} onClick={() => showStockHistory(x)}>Lịch sử</button>
-                          <button type="button" className="btn secondary" disabled={busy} onClick={() => deleteProduct(x.id)}>Xóa</button>
+                        <strong>
+                          {Number(x.on_hand || 0)} {x.unit}
+                        </strong>
+                      </td>
+                      <td>
+                        <div className="muted">
+                          {Number(x.on_hand || 0) <=
+                            Number(x.min_stock || 0)
+                            ? "Sắp hết hàng"
+                            : "Còn hàng"}
+                        </div>
+                      </td>
+                      <td>
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 6,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => {
+                              setStockProduct(x);
+                              setEditProduct(null);
+                            }}
+                          >
+                            Nhập thêm
+                          </button>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setEditProduct(x);
+                              setStockProduct(null);
+                            }}
+                          >
+                            Sửa
+                          </button>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            disabled={busy}
+                            onClick={() => showStockHistory(x)}
+                          >
+                            Lịch sử
+                          </button>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            disabled={busy}
+                            onClick={() => deleteProduct(x.id)}
+                          >
+                            Xóa
+                          </button>
                         </div>
                       </td>
                     </tr>
                   ))}
-                  {!products.length && <tr><td colSpan={7}>Chưa có sản phẩm</td></tr>}
+                  {!products.length && (
+                    <tr>
+                      <td colSpan={7}>Chưa có sản phẩm</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
 
               {historyProduct && (
                 <div
                   role="presentation"
-                  onClick={() => { setHistoryProduct(null); setStockHistory([]); }}
+                  onClick={() => {
+                    setHistoryProduct(null);
+                    setStockHistory([]);
+                  }}
                   style={{
-                    position: "fixed", inset: 0, zIndex: 1001,
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 1001,
                     background: "rgba(15, 23, 42, 0.58)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                     padding: 16,
                   }}
                 >
                   <div
-                    role="dialog" aria-modal="true" aria-labelledby="history-modal-title"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="history-modal-title"
                     onClick={(e) => e.stopPropagation()}
                     style={{
-                      width: "min(100%, 900px)", maxHeight: "90vh", overflowY: "auto",
-                      background: "var(--panel, #fff)", borderRadius: 16,
-                      padding: 24, boxShadow: "0 24px 70px rgba(0,0,0,.28)",
+                      width: "min(100%, 900px)",
+                      maxHeight: "90vh",
+                      overflowY: "auto",
+                      background: "var(--panel, #fff)",
+                      borderRadius: 16,
+                      padding: 24,
+                      boxShadow: "0 24px 70px rgba(0,0,0,.28)",
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 16,
+                      }}
+                    >
                       <div>
-                        <h3 id="history-modal-title" style={{ marginTop: 0, marginBottom: 8 }}>Lịch sử kho</h3>
-                        <strong>{historyProduct.name} ({historyProduct.sku})</strong>
-                        <p className="muted">Tồn hiện tại: {historyProduct.on_hand} {historyProduct.unit}</p>
+                        <h3
+                          id="history-modal-title"
+                          style={{ marginTop: 0, marginBottom: 8 }}
+                        >
+                          Lịch sử kho
+                        </h3>
+                        <strong>
+                          {historyProduct.name} ({historyProduct.sku})
+                        </strong>
+                        <p className="muted">
+                          Tồn hiện tại: {historyProduct.on_hand}{" "}
+                          {historyProduct.unit}
+                        </p>
                       </div>
-                      <button type="button" className="btn secondary" onClick={() => { setHistoryProduct(null); setStockHistory([]); }}>Đóng</button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => {
+                          setHistoryProduct(null);
+                          setStockHistory([]);
+                        }}
+                      >
+                        Đóng
+                      </button>
                     </div>
+
                     <div style={{ overflowX: "auto" }}>
                       <table className="table">
-                        <thead><tr><th>Ngày</th><th>Loại</th><th>Số lượng</th><th>Giá nhập</th><th>Tham chiếu</th><th>Ghi chú</th></tr></thead>
+                        <thead>
+                          <tr>
+                            <th>Ngày</th>
+                            <th>Loại</th>
+                            <th>Số lượng</th>
+                            <th>Giá nhập</th>
+                            <th>Tham chiếu</th>
+                            <th>Ghi chú</th>
+                          </tr>
+                        </thead>
                         <tbody>
                           {stockHistory.map((m) => (
                             <tr key={m.id}>
                               <td>{m.occurred_at}</td>
                               <td>
-                                {m.movement_type === "receipt" ? "Nhập kho" :
-                                  m.movement_type === "sale" ? "Xuất bán" :
-                                    m.movement_type === "customer_return" ? "Khách trả hàng" :
-                                      m.movement_type === "damaged" ? "Hàng hỏng" :
-                                        m.movement_type === "adjustment_in" ? "Điều chỉnh tăng" :
-                                          m.movement_type === "adjustment_out" ? "Điều chỉnh giảm" :
-                                            m.movement_type}
+                                {m.movement_type === "receipt"
+                                  ? "Nhập kho"
+                                  : m.movement_type === "sale"
+                                    ? "Xuất bán"
+                                    : m.movement_type === "customer_return"
+                                      ? "Khách trả hàng"
+                                      : m.movement_type === "damaged"
+                                        ? "Hàng hỏng"
+                                        : m.movement_type === "adjustment_in"
+                                          ? "Điều chỉnh tăng"
+                                          : m.movement_type ===
+                                            "adjustment_out"
+                                            ? "Điều chỉnh giảm"
+                                            : m.movement_type}
                               </td>
-                              <td>{m.quantity} {historyProduct.unit}</td>
+                              <td>
+                                {m.quantity} {historyProduct.unit}
+                              </td>
                               <td>{money(m.unit_cost)}</td>
                               <td>{m.reference || "-"}</td>
                               <td>{m.note || "-"}</td>
                             </tr>
                           ))}
-                          {!stockHistory.length && <tr><td colSpan={6}>Chưa có lịch sử kho cho sản phẩm này.</td></tr>}
+                          {!stockHistory.length && (
+                            <tr>
+                              <td colSpan={6}>
+                                Chưa có lịch sử kho cho sản phẩm này.
+                              </td>
+                            </tr>
+                          )}
                         </tbody>
                       </table>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
-                      <button type="button" className="btn secondary" onClick={() => { setHistoryProduct(null); setStockHistory([]); }}>Đóng lịch sử</button>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "flex-end",
+                        marginTop: 16,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => {
+                          setHistoryProduct(null);
+                          setStockHistory([]);
+                        }}
+                      >
+                        Đóng lịch sử
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1165,7 +1795,9 @@ export default function Dashboard({
                       </td>
                       <td>
                         {members.find((m) => m.user_id === x.actor_id)
-                          ?.display_name || x.actor_id || "Hệ thống"}
+                          ?.display_name ||
+                          x.actor_id ||
+                          "Hệ thống"}
                       </td>
                       <td>{x.action}</td>
                       <td>{x.table_name}</td>
@@ -1173,7 +1805,9 @@ export default function Dashboard({
                     </tr>
                   ))}
                   {!audit.length && (
-                    <tr><td colSpan={5}>Chưa có hoạt động</td></tr>
+                    <tr>
+                      <td colSpan={5}>Chưa có hoạt động</td>
+                    </tr>
                   )}
                 </tbody>
               </table>
