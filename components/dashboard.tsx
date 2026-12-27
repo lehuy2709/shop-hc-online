@@ -613,6 +613,47 @@ export default function Dashboard({
     return <div className="panel">{children}</div>;
   }
 
+  function getOrderStatusStyle(status: string) {
+    const styles: Record<
+      string,
+      { label: string; color: string; background: string }
+    > = {
+      pending: {
+        label: "Chờ xử lý",
+        color: "#92400e",
+        background: "#fef3c7",
+      },
+      confirmed: {
+        label: "Đã xác nhận",
+        color: "#1d4ed8",
+        background: "#dbeafe",
+      },
+      shipping: {
+        label: "Đang giao",
+        color: "#6d28d9",
+        background: "#ede9fe",
+      },
+      delivered: {
+        label: "Đã giao",
+        color: "#166534",
+        background: "#dcfce7",
+      },
+      cancelled: {
+        label: "Đã hủy",
+        color: "#991b1b",
+        background: "#fee2e2",
+      },
+    };
+
+    return (
+      styles[status] || {
+        label: status || "Chưa xác định",
+        color: "#475569",
+        background: "#f1f5f9",
+      }
+    );
+  }
+
   function DirectionLabel({ value }: { value: string }) {
     if (value === "in") return <>Thu tiền</>;
     if (value === "out") return <>Chi tiền</>;
@@ -1100,45 +1141,74 @@ export default function Dashboard({
 
               <h3>Danh sách đơn hàng</h3>
 
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Mã đơn</th>
-                    <th>Tổng tiền</th>
-                    <th>Trạng thái</th>
-                    <th>Cập nhật trạng thái</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((x) => (
-                    <tr key={x.id}>
-                      <td>{x.order_code || x.id.slice(0, 8)}</td>
-                      <td>{money(x.total_amount)}</td>
-                      <td>{x.status}</td>
-                      <td>
-                        <select
-                          value={x.status}
-                          disabled={busy}
-                          onChange={(e) =>
-                            updateOrder(x.id, e.target.value)
-                          }
-                        >
-                          <option value="pending">Chờ xử lý</option>
-                          <option value="confirmed">Đã xác nhận</option>
-                          <option value="shipping">Đang giao</option>
-                          <option value="delivered">Đã giao</option>
-                          <option value="cancelled">Đã hủy</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                  {!orders.length && (
+              <div style={{ overflowX: "auto" }}>
+                <table className="table">
+                  <thead>
                     <tr>
-                      <td colSpan={4}>Chưa có đơn hàng</td>
+                      <th>Mã đơn</th>
+                      <th>Tổng tiền</th>
+                      <th>Trạng thái</th>
+                      <th>Cập nhật trạng thái</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {orders.map((x) => {
+                      const status = getOrderStatusStyle(x.status);
+
+                      return (
+                        <tr key={x.id}>
+                          <td>{x.order_code || x.id.slice(0, 8)}</td>
+                          <td>{money(x.total_amount)}</td>
+                          <td>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "6px 12px",
+                                borderRadius: 20,
+                                color: status.color,
+                                background: status.background,
+                                fontWeight: 600,
+                                fontSize: 13,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {status.label}
+                            </span>
+                          </td>
+                          <td>
+                            <select
+                              value={x.status}
+                              disabled={busy}
+                              onChange={(e) =>
+                                updateOrder(x.id, e.target.value)
+                              }
+                              style={{
+                                padding: "8px 10px",
+                                borderRadius: 8,
+                                border: "1px solid #d1d5db",
+                                background: "#fff",
+                                minWidth: 140,
+                                cursor: busy ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              <option value="pending">Chờ xử lý</option>
+                              <option value="confirmed">Đã xác nhận</option>
+                              <option value="shipping">Đang giao</option>
+                              <option value="delivered">Đã giao</option>
+                              <option value="cancelled">Đã hủy</option>
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {!orders.length && (
+                      <tr>
+                        <td colSpan={4}>Chưa có đơn hàng</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
 
               {/* orderItems đã được nhận từ app/page.tsx và sẵn sàng
                   cho phần xử lý chi tiết đơn hàng ở bước tiếp theo. */}
