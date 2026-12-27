@@ -325,7 +325,9 @@ export async function POST() {
                 const { data: existingItem, error: itemFindError } =
                     await supabase
                         .from("order_items")
-                        .select("id")
+                        .select(
+                            "id, product_id, sku, unit_cost, cost_is_known"
+                        )
                         .eq("shop_id", member.shop_id)
                         .eq("order_id", orderId)
                         .eq("pancake_item_id", itemId)
@@ -333,12 +335,107 @@ export async function POST() {
 
                 if (itemFindError) throw itemFindError;
 
-                // Chỉ cập nhật dữ liệu lấy từ Pancake.
-                // Không ghi đè liên kết kho và giá vốn thủ công.
-                const syncedItemPayload = {
-                    pancake_product_id: item.product_id
-                        ? Number(item.product_id)
-                        : null,
+                const pancakeProductId = Number(item.product_id);
+                const validPancakeProductId =
+                    Number.isSafeInteger(pancakeProductId) &&
+                    pancakeProductId > 0
+                        ? pancakeProductId
+                        : null;
+
+                const rawVariationId =
+                    item.variation_id ??
+                    item.variation_info?.id ??
+                    item.variation_info?.variation_id ??
+                    null;
+
+                const parsedVariationId =
+                    rawVariationId === null ||
+                    rawVariationId === undefined ||
+                    rawVariationId === ""
+                        ? null
+                        : Number(rawVariationId);
+
+                const pancakeVariationId =
+                    parsedVariationId !== null &&
+                    Number.isSafeInteger(parsedVariationId) &&
+                    parsedVariationId > 0
+                        ? parsedVariationId
+                        : null;
+
+                // Chi ghep bang ID Pancake da khai bao trong bang anh xa.
+                // Uu tien dung bien the; neu khong co bien the thi tim
+                // anh xa cap san pham. Tuyet doi khong ghep theo ten.
+                let mappedProduct: {
+                    id: string;
+                    sku: string;
+                    cost_price: number;
+                } | null = null;
+
+                if (validPancakeProductId !== null) {
+                    const findProductLink = async (
+                        variationId: number | null
+                    ) => {
+                        let query = supabase
+                            .from("pancake_product_links")
+                            .select(
+                                "product_id, products!inner(id, sku, cost_price)"
+                            )
+                            .eq("shop_id", member.shop_id)
+                            .eq("pancake_shop_id", PANCAKE_SHOP_ID)
+                            .eq("pancake_page_id", String(order.page_id))
+                            .eq("pancake_product_id", validPancakeProductId)
+                            .eq("is_active", true);
+
+                        query =
+                            variationId === null
+                                ? query.is("pancake_variation_id", null)
+                                : query.eq(
+                                      "pancake_variation_id",
+                                      variationId
+                                  );
+
+                        return await query.maybeSingle();
+                    };
+
+                    // Tim anh xa dung bien the truoc.
+                    let linkResult =
+                        pancakeVariationId !== null
+                            ? await findProductLink(pancakeVariationId)
+                            : await findProductLink(null);
+
+                    if (linkResult.error) throw linkResult.error;
+
+                    // Neu bien the chua co anh xa rieng, cho phep dung
+                    // anh xa cap san pham lam phuong an du phong.
+                    if (
+                        !linkResult.data &&
+                        pancakeVariationId !== null
+                    ) {
+                        linkResult = await findProductLink(null);
+                        if (linkResult.error) throw linkResult.error;
+                    }
+
+                    const link = linkResult.data;
+
+                    if (link?.products) {
+                        const product = Array.isArray(link.products)
+                            ? link.products[0]
+                            : link.products;
+
+                        if (product) {
+                            mappedProduct = {
+                                id: product.id,
+                                sku: product.sku,
+                                cost_price: Number(product.cost_price || 0),
+                            };
+                        }
+                    }
+                }
+
+                // Du lieu dong bo tu Pancake; luu ca ID bien the neu co.
+                const syncedItemPayload: Record<string, any> = {
+                    pancake_product_id: validPancakeProductId,
+                    pancake_variation_id: pancakeVariationId,
                     product_name:
                         item.variation_info?.name ||
                         item.product_name ||
@@ -351,6 +448,17 @@ export async function POST() {
                         item.returned_count || 0
                     ),
                 };
+
+                // Co anh xa: gan dung SKU va gia von tu danh muc.
+                // Chua co anh xa: giu lien ket thu cong cu (neu co);
+                // dong moi chua ghep de product_id = null, khong xuat kho.
+                if (mappedProduct) {
+                    syncedItemPayload.product_id = mappedProduct.id;
+                    syncedItemPayload.sku = mappedProduct.sku;
+                    syncedItemPayload.unit_cost = mappedProduct.cost_price;
+                    syncedItemPayload.cost_is_known =
+                        mappedProduct.cost_price > 0;
+                }
 
                 if (existingItem) {
                     const { error } = await supabase
@@ -368,10 +476,12 @@ export async function POST() {
                             order_id: orderId,
                             pancake_item_id: itemId,
                             ...syncedItemPayload,
-                            product_id: null,
-                            sku: null,
-                            unit_cost: 0,
-                            cost_is_known: false,
+                            product_id: mappedProduct?.id ?? null,
+                            sku: mappedProduct?.sku ?? null,
+                            unit_cost: mappedProduct?.cost_price ?? 0,
+                            cost_is_known:
+                                mappedProduct !== null &&
+                                mappedProduct.cost_price > 0,
                             created_by: user.id,
                         });
 
