@@ -403,9 +403,7 @@ export default function Dashboard({
       });
 
       if (error) {
-        throw new Error(
-          `Không thể nhập kho. Kiểm tra hàm receive_stock trong Supabase đã được tạo chưa. Chi tiết: ${error.message}`
-        );
+        throw new Error(error.message);
       }
 
       setStockProduct(null);
