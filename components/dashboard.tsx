@@ -1,5 +1,5 @@
 'use client';
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
@@ -101,9 +101,21 @@ export default function Dashboard({
   const [stockHistory, setStockHistory] = useState<any[]>([]);
 
   function notify(message: string) {
-    setSuccess(message);
     setErr("");
+    setSuccess(message);
   }
+
+  // Tự ẩn Toast sau 4 giây. Lỗi được ưu tiên hiển thị màu đỏ.
+  useEffect(() => {
+    if (!err && !success) return;
+
+    const timer = window.setTimeout(() => {
+      setErr("");
+      setSuccess("");
+    }, 4000);
+
+    return () => window.clearTimeout(timer);
+  }, [err, success]);
 
   const money = (n: number) =>
     new Intl.NumberFormat("vi-VN").format(Number(n) || 0) + "đ";
@@ -747,8 +759,57 @@ export default function Dashboard({
             <p className="muted">SHOP HC ONLINE · Quản lý kinh doanh</p>
           </div>
 
-          {err && <div className="alert error">{err}</div>}
-          {success && <div className="alert">{success}</div>}
+          {(err || success) && (
+            <div
+              role={err ? "alert" : "status"}
+              aria-live={err ? "assertive" : "polite"}
+              style={{
+                position: "fixed",
+                top: 20,
+                right: 20,
+                zIndex: 3000,
+                width: "min( calc(100vw - 32px), 420px)",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 12,
+                padding: "16px 18px",
+                borderRadius: 12,
+                color: err ? "#991b1b" : "#166534",
+                background: err ? "#fef2f2" : "#f0fdf4",
+                border: `1px solid ${err ? "#fecaca" : "#bbf7d0"}`,
+                boxShadow: "0 12px 35px rgba(15, 23, 42, 0.16)",
+                fontSize: 14,
+                fontWeight: 600,
+                lineHeight: 1.5,
+              }}
+            >
+              <span aria-hidden="true" style={{ fontSize: 19, lineHeight: 1 }}>
+                {err ? "⚠" : "✓"}
+              </span>
+              <span style={{ flex: 1, overflowWrap: "anywhere" }}>
+                {err || success}
+              </span>
+              <button
+                type="button"
+                aria-label="Đóng thông báo"
+                onClick={() => {
+                  setErr("");
+                  setSuccess("");
+                }}
+                style={{
+                  border: 0,
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                  padding: 0,
+                  fontSize: 20,
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+          )}
 
           {/* TỔNG QUAN */}
           {tab === "overview" && (
