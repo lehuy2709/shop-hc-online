@@ -56,7 +56,8 @@ export default async function Home() {
     .order("occurred_at", { ascending: false })
     .limit(8);
 
-  // 4. Lấy dữ liệu đơn hàng, bao gồm ngày tạo và trạng thái nhập hàng hoàn
+  // 4. Lấy dữ liệu đơn hàng; ẩn các đơn đã đánh dấu xóa trên Pancake
+  // Dữ liệu vẫn được giữ nguyên trong Supabase để tra cứu khi cần.
   const { data: orders, error: ordersError } = await supabase
     .from("orders")
     .select(`
@@ -71,9 +72,11 @@ export default async function Home() {
       pancake_status_name,
       pancake_page_id,
       pancake_updated_at,
-      return_stock_confirmed_at
+      return_stock_confirmed_at,
+      pancake_deleted_at
     `)
     .eq("shop_id", shopId)
+    .is("pancake_deleted_at", null)
     .order("created_at", { ascending: false, nullsFirst: false });
 
   // 5. Lấy chi tiết sản phẩm trong đơn hàng
